@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+
+function load(path) {
+  eval(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+load("../lib/catalog.js");
+load("../lib/languages.js");
+load("../lib/settings.js");
+load("../lib/subs.js");
+load("../lib/translate.js");
+load("../lib/notes.js");
+load("../lib/captions.js");
+load("../lib/segment.js");
+
+const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
+const { normalize } = globalThis.TingyiSettings;
+const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
+const { protectLines, restore, translateLines } = globalThis.TingyiTranslate;
+const { buildStudy, toMarkdown, isChatter } = globalThis.TingyiNotes;
+const { chooseTrack } = globalThis.TingyiCaptions;
+
+function assert(condition, message) {
+  if (!condition) {
+    console.error(message);
+    process.exit(1);
+  }
+}
+
+const counts = stats();
+assert(counts.languages === 75, `languages ${counts.languages}`);
+assert(counts.voices >= 300, `voices ${counts.voices}`);
+assert(counts.locales >= 140, `locales ${counts.locales}`);
+const japanese = byCode("ja-JP");
+assert(labelOf("ja-JP") === "日本語", japanese.label);
+assert(japanese.voices.some((voice) => voice.name === "七海" && voice.gender === "female"), "nanami");
+assert(byCode("es-MX").voices.some((voice) => voice.name === "Jorge" && voice.gender === "male"), "jorge");
+assert(voiceFor({ targetLang: "ja-JP", gender: "female", voice: "" }) === "ja-JP-NanamiNeural", "default nanami");
+
+const migrated = normalize({
+  targetLang: "zh",
+  voice: "zh-CN-YunxiNeural",
+  duck: 18,
+  subtitles: true,
+});
+assert(migrated.targetLang === "zh-CN", migrated.targetLang);
+assert(migrated.gender === "male", migrated.gender);
+assert(migrated.voice === "zh-CN-YunxiNeural", migrated.voice);
+assert(migrated.original === 18, `kept duck ${migrated.original}`);
+assert(migrated.subtitleMode === "bilingual", migrated.subtitleMode);
+assert(migrated.subtitleSize === 18 && migrated.subtitlePosition === 12, "subtitle defaults");
+
+const fresh = normalize({});
+assert(fresh.original === 20 && fresh.dubbed === 100, "new volume defaults");
+assert(fresh.sourceLang === "auto" && fresh.gender === "female", "new source and gender");
+assert(fresh.voice === "zh-CN-XiaoxiaoNeural", fresh.voice);
+
+const srt = parseSrt("1\n00:00:01,000 --> 00:00:02,500\nHello there.\n\n2\n00:00:03,000 --> 00:00:04,000\nNext line\n");
+assert(srt.length === 2 && srt[0].start === 1 && srt[0].text === "Hello there.", JSON.stringify(srt));
+const vtt = parseVtt("WEBVTT\n\n00:00:00.000 --> 00:00:01.200\n<c>Hi</c> there\n");
+assert(vtt.length === 1 && vtt[0].text === "Hi there", JSON.stringify(vtt));
+const bili = parseCaptionFile(JSON.stringify({ body: [{ from: 1, to: 2, content: "你好" }] }));
+assert(bili.length === 1 && bili[0].text === "你好", JSON.stringify(bili));
+
+const glossary = [{ source: "GPU", target: "显卡" }];
+const hidden = protectLines(["The GPU is fast"], glossary);
+assert(hidden.texts[0].includes("{{0}}") && !hidden.texts[0].includes("GPU"), hidden.texts[0]);
+assert(restore(hidden.texts[0], hidden.maps[0]) === "The GPU is fast".replace("GPU", "显卡"), restore(hidden.texts[0], hidden.maps[0]));
+
+const translated = await translateLines(["Hello GPU.", "Second line."], {
+  source: "en",
+  target: "zh-CN",
+  glossary,
+  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+});
+assert(translated[0] === "译:Hello 显卡.", JSON.stringify(translated));
+assert(translated[1] === "译:Second line.", translated[1]);
+
+let errors = 0;
+const failed = await translateLines(["Keep me"], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  translateText: async () => { throw new Error("down"); },
+  onError: () => { errors += 1; },
+});
+assert(failed[0] === "Keep me" && errors > 0, "translation failure falls back");
+
+assert(isChatter("Please subscribe to my channel today"), "chatter");
+const short = buildStudy([
+  { start: 0, end: 4, text: "Too short for chapters and notes here." },
+], []);
+assert(!short.ok && short.reason.includes("5 分钟"), short.reason);
+
+const longSegments = Array.from({ length: 8 }, (_, index) => ({
+  start: index * 50,
+  end: index * 50 + 20,
+  text: `Chapter point ${index} explains the main idea with enough words to keep.`,
+}));
+longSegments[7].end = 360;
+const study = buildStudy(longSegments, glossary);
+assert(study.ok && study.chapters.length >= 4, JSON.stringify(study.chapters?.map((chapter) => chapter.title)));
+const markdown = toMarkdown(study, "笔记");
+assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 200));
+
+const chosen = chooseTrack([
+  { baseUrl: "https://example.com/en", languageCode: "en", kind: "asr" },
+  { baseUrl: "https://example.com/zh", languageCode: "zh-Hans", kind: "" },
+], "zh-CN");
+assert(chosen.skipTranslation && chosen.baseUrl.endsWith("/zh"), JSON.stringify(chosen));
+const sourced = chooseTrack([
+  { baseUrl: "https://example.com/ja", languageCode: "ja", kind: "" },
+  { baseUrl: "https://example.com/en", languageCode: "en", kind: "" },
+], "zh-CN", "ja-JP");
+assert(sourced.baseUrl.endsWith("/ja") && !sourced.skipTranslation, JSON.stringify(sourced));
+assert(sameLanguage("zh-TW", "zh-Hant") && !sameLanguage("zh-CN", "zh-TW"), "chinese families");
+
+console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

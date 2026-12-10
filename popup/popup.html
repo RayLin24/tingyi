@@ -3,35 +3,22 @@
 <head>
   <meta charset="utf-8">
   <title>听译</title>
+  <link rel="stylesheet" href="../content/panel.css">
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
-  <p class="kicker">YouTube · live dub</p>
-  <h1>听译</h1>
-  <p class="deck">字幕进，你的语言出。不限时长，视频不用上传。</p>
-  <label class="switch">
-    <input data-enabled type="checkbox">
-    <span>在 YouTube 上自动配音</span>
-  </label>
-  <label class="field">
-    <span>配成</span>
-    <select data-lang></select>
-  </label>
-  <label class="field">
-    <span>声音</span>
-    <select data-voice></select>
-  </label>
-  <label class="field">
-    <span data-duck-label>原声 18%</span>
-    <input data-duck type="range" min="0" max="100" step="1">
-  </label>
-  <label class="switch">
-    <input data-subs type="checkbox">
-    <span>显示双语字幕</span>
-  </label>
-  <p class="note">打开任意有字幕的 YouTube 视频，点播放器右下角的声波。没字幕的视频这一版还配不了。</p>
+<body class="ty-popup-page">
+  <div id="app" class="ty-panel"></div>
+  <div class="ty-actions">
+    <button type="button" data-dub>配这个视频</button>
+    <button type="button" class="ty-ghost" data-local>打开本地视频</button>
+  </div>
+  <p class="ty-fine" data-fine></p>
+  <p class="ty-fine">Shift+D 开关配音。免费、不登录、不限时长。无字幕识别优先走浏览器本机语音，没有语言包时会用浏览器自带的语音服务。直播不支持。</p>
+  <script src="../lib/catalog.js"></script>
   <script src="../lib/languages.js"></script>
   <script src="../lib/settings.js"></script>
+  <script src="../lib/notes.js"></script>
+  <script src="../content/controls.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

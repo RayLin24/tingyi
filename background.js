@@ -1,5 +1,50 @@
 let opening = null;
 
+const GENERIC_FILES = [
+  "lib/catalog.js",
+  "lib/languages.js",
+  "lib/settings.js",
+  "lib/segment.js",
+  "lib/captions.js",
+  "lib/subs.js",
+  "lib/translate.js",
+  "lib/notes.js",
+  "lib/asr.js",
+  "content/controls.js",
+  "content/engine.js",
+  "content/sites/multi.js",
+];
+
+const ALLOWED_KEY = "tingyiAllowed";
+const topVideoAt = new Map();
+
+function scriptId(pattern) {
+  let hash = 7;
+  for (const char of pattern) hash = Math.imul(hash, 33) + char.charCodeAt(0);
+  return `ty${(hash >>> 0).toString(36)}`;
+}
+
+async function registerPattern(pattern) {
+  const id = scriptId(pattern);
+  const existing = await chrome.scripting.getRegisteredContentScripts();
+  if (existing.some((script) => script.id === id)) return;
+  await chrome.scripting.registerContentScripts([{
+    id,
+    matches: [pattern],
+    js: GENERIC_FILES,
+    css: ["content/panel.css"],
+    runAt: "document_idle",
+    allFrames: true,
+    persistAcrossSessions: true,
+  }]);
+}
+
+async function restoreAllowed() {
+  const stored = await chrome.storage.local.get(ALLOWED_KEY);
+  const patterns = stored[ALLOWED_KEY] || [];
+  await Promise.all(patterns.map((pattern) => registerPattern(pattern).catch(() => {})));
+}
+
 async function ensureOffscreen() {
   if (!opening) {
     opening = (async () => {
@@ -8,7 +53,7 @@ async function ensureOffscreen() {
       await chrome.offscreen.createDocument({
         url: "offscreen/offscreen.html",
         reasons: ["AUDIO_PLAYBACK"],
-        justification: "Generate dubbed speech in sync with the YouTube video.",
+        justification: "Generate dubbed speech in sync with the video.",
       });
     })().catch((error) => {
       opening = null;
@@ -33,11 +78,54 @@ async function askOffscreen(text, voice) {
   return { ok: false, error: lastError };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "tts") return undefined;
-  ensureOffscreen()
-    .then(() => askOffscreen(message.text, message.voice))
-    .then((result) => sendResponse(result))
-    .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
-  return true;
+chrome.runtime.onInstalled.addListener(() => {
+  restoreAllowed();
+});
+restoreAllowed();
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "tts") {
+    ensureOffscreen()
+      .then(() => askOffscreen(message.text, message.voice))
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    return true;
+  }
+  if (message?.type === "ty-top-video" && sender.tab?.id != null) {
+    topVideoAt.set(sender.tab.id, Date.now());
+    chrome.tabs.sendMessage(sender.tab.id, { type: "ty-stop-frames" }).catch(() => {});
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "ty-may-iframe" && sender.tab?.id != null) {
+    const at = topVideoAt.get(sender.tab.id) || 0;
+    sendResponse({ ok: Date.now() - at > 1200 });
+    return false;
+  }
+  if (message?.type === "open-page" && typeof message.url === "string" && message.url.startsWith("local/")) {
+    chrome.tabs.create({ url: chrome.runtime.getURL(message.url) });
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "allow-origin" && typeof message.pattern === "string") {
+    chrome.storage.local.get(ALLOWED_KEY).then(async (stored) => {
+      const patterns = new Set(stored[ALLOWED_KEY] || []);
+      patterns.add(message.pattern);
+      await chrome.storage.local.set({ [ALLOWED_KEY]: [...patterns] });
+      await registerPattern(message.pattern);
+      if (message.tabId) {
+        await chrome.scripting.insertCSS({
+          target: { tabId: message.tabId, allFrames: true },
+          files: ["content/panel.css"],
+        }).catch(() => {});
+        await chrome.scripting.executeScript({
+          target: { tabId: message.tabId, allFrames: true },
+          files: GENERIC_FILES,
+        }).catch(() => {});
+      }
+      sendResponse({ ok: true });
+    }).catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    return true;
+  }
+  return undefined;
 });

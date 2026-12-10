@@ -1,15 +1,27 @@
 {
   "manifest_version": 3,
   "name": "听译",
-  "version": "0.1.0",
-  "description": "把 YouTube 视频实时配成你的语言，不限时长。",
-  "permissions": ["storage", "offscreen", "tts", "declarativeNetRequest"],
+  "version": "0.2.0",
+  "description": "免费给有字幕或无字幕的视频做实时配音。不限时长，无需登录。",
+  "permissions": ["storage", "offscreen", "tts", "declarativeNetRequest", "scripting", "activeTab"],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://m.youtube.com/*",
+    "*://*.udemy.com/*",
+    "*://*.coursera.org/*",
+    "*://*.bilibili.com/*",
+    "*://*.hdslb.com/*",
+    "*://x.com/*",
+    "*://twitter.com/*",
+    "*://*.twimg.com/*",
+    "*://*.gumroad.com/*",
     "https://translate.googleapis.com/*",
     "https://speech.platform.bing.com/*",
     "wss://speech.platform.bing.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -41,13 +53,47 @@
     {
       "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
       "js": [
+        "lib/catalog.js",
         "lib/languages.js",
         "lib/settings.js",
         "lib/segment.js",
         "lib/captions.js",
-        "content/youtube.js"
+        "lib/subs.js",
+        "lib/translate.js",
+        "lib/notes.js",
+        "lib/asr.js",
+        "content/controls.js",
+        "content/engine.js",
+        "content/sites/youtube.js"
       ],
       "css": ["content/panel.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.udemy.com/*",
+        "*://*.coursera.org/*",
+        "*://*.bilibili.com/*",
+        "*://x.com/*",
+        "*://twitter.com/*",
+        "*://*.gumroad.com/*"
+      ],
+      "js": [
+        "lib/catalog.js",
+        "lib/languages.js",
+        "lib/settings.js",
+        "lib/segment.js",
+        "lib/captions.js",
+        "lib/subs.js",
+        "lib/translate.js",
+        "lib/notes.js",
+        "lib/asr.js",
+        "content/controls.js",
+        "content/engine.js",
+        "content/sites/multi.js"
+      ],
+      "css": ["content/panel.css"],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ],
@@ -55,6 +101,10 @@
     {
       "resources": ["page/hook.js"],
       "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"]
+    },
+    {
+      "resources": ["page/caption-hook.js"],
+      "matches": ["<all_urls>"]
     }
   ]
 }
