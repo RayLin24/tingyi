@@ -17,8 +17,14 @@
     "*://*.gumroad.com/*",
     "https://translate.googleapis.com/*",
     "https://speech.platform.bing.com/*",
-    "wss://speech.platform.bing.com/*"
+    "wss://speech.platform.bing.com/*",
+    "https://huggingface.co/*",
+    "https://cdn-lfs.huggingface.co/*",
+    "https://*.hf.co/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "optional_host_permissions": [
     "http://*/*",
     "https://*/*"

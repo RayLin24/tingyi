@@ -84,6 +84,28 @@ chrome.runtime.onInstalled.addListener(() => {
 restoreAllowed();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "asr-transcribe") {
+    ensureOffscreen()
+      .then(async () => {
+        let result = null;
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+          try {
+            result = await chrome.runtime.sendMessage({
+              type: "asr-offscreen",
+              audio: message.audio,
+            });
+          } catch (error) {
+            result = { ok: false, error: error?.message || String(error) };
+          }
+          if (result) return result;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        return { ok: false, error: "听写页面没有回应" };
+      })
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    return true;
+  }
   if (message?.type === "tts") {
     ensureOffscreen()
       .then(() => askOffscreen(message.text, message.voice))

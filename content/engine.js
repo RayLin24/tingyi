@@ -73,6 +73,13 @@
     button.setAttribute("aria-label", "听译");
     button.innerHTML = WAVE;
 
+    const toolsButton = document.createElement("button");
+    toolsButton.type = "button";
+    toolsButton.className = "ty-btn ty-tools-btn";
+    toolsButton.title = "章节、笔记、术语";
+    toolsButton.setAttribute("aria-label", "章节、笔记、术语");
+    toolsButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 7h11M8 12h11M8 17h11"/><path d="M4 7h.01M4 12h.01M4 17h.01"/></svg>';
+
     const panel = document.createElement("div");
     panel.className = "ty-panel";
     panel.hidden = true;
@@ -135,21 +142,36 @@
       const host = adapter.controls?.();
       if (host) {
         button.classList.remove("ty-btn-float");
+        toolsButton.classList.remove("ty-btn-float");
         button.style.left = "";
         button.style.top = "";
+        toolsButton.style.left = "";
+        toolsButton.style.top = "";
         if (!host.contains(button)) {
           if (adapter.placeButton) adapter.placeButton(host, button);
           else if (adapter.buttonPlacement === "prepend") host.prepend(button);
           else host.append(button);
         }
+        if (!host.contains(toolsButton)) host.insertBefore(toolsButton, button);
       } else if (adapter.video?.()) {
         button.classList.add("ty-btn-float");
+        toolsButton.classList.add("ty-btn-float");
         if (button.parentElement !== rootEl) rootEl.append(button);
+        if (toolsButton.parentElement !== rootEl) rootEl.append(toolsButton);
         const video = adapter.video();
         const videoBox = video.getBoundingClientRect();
         const rootBox = rootEl.getBoundingClientRect();
         button.style.left = `${videoBox.right - rootBox.left - 44}px`;
         button.style.top = `${videoBox.bottom - rootBox.top - 44}px`;
+        toolsButton.style.left = `${videoBox.right - rootBox.left - 86}px`;
+        toolsButton.style.top = `${videoBox.bottom - rootBox.top - 44}px`;
+      }
+      const floating = rootEl.querySelector(":scope > .ty-sheet-float");
+      if (floating && !floating.hidden) {
+        floating.style.right = panel.style.right || "12px";
+        floating.style.bottom = panel.style.bottom && panel.style.bottom !== "auto" ? panel.style.bottom : "64px";
+        floating.style.top = "auto";
+        floating.style.left = "auto";
       }
       const video = adapter.video?.();
       if (!video) return;
@@ -271,10 +293,11 @@
       if (!video || video.muted) return;
       const ratio = originalRatio();
       if (!state.ducking) {
-        state.savedVolume = video.volume;
+        state.savedVolume = video.__tingyiTap ? 1 : video.volume;
         state.ducking = true;
       }
       const target = state.savedVolume * ratio;
+      if (root.TingyiASR.setDuck(video, target)) return;
       if (Math.abs(video.volume - target) > 0.03) {
         state.ignoreVolume = true;
         video.volume = target;
@@ -285,6 +308,7 @@
       const video = state.bound;
       state.ducking = false;
       if (!video) return;
+      if (root.TingyiASR.setDuck(video, state.savedVolume)) return;
       const expected = state.savedVolume * originalRatio();
       if (Math.abs(video.volume - expected) < 0.08) {
         state.ignoreVolume = true;
@@ -562,11 +586,9 @@
       state.asr = root.TingyiASR.start({
         video,
         lang,
-        onMode: (mode) => {
+        onMode: () => {
           state.sourceLang = lang;
-          setStatus(mode === "local"
-            ? "正在识别语音（本机）。无字幕会比画面慢几秒"
-            : "正在识别语音（浏览器语音服务，免费）。声音会送到该服务，无字幕会比画面慢几秒", mode === "local" ? "info" : "error");
+          setStatus("正在用本机 Whisper 听写。首次要下载模型，会比画面慢一些", "info");
         },
         onWaiting: (text) => setStatus(text, "info"),
         onPartial: (text) => {
@@ -645,18 +667,23 @@
         state.claimedTop = true;
         chrome.runtime.sendMessage({ type: "ty-top-video" }).catch(() => {});
       }
-      if (!state.settings.enabled || video.paused || adapter.isAd?.(video)) {
+      if (!state.settings.enabled || adapter.isAd?.(video)) {
         stopAudio();
         pauseAsr();
-        if (!state.settings.enabled || adapter.isAd?.(video) || video.paused) unduck();
-        if (!state.settings.enabled || adapter.isAd?.(video)) hideSub();
+        unduck();
+        hideSub();
         return;
       }
+      if (video.paused && !video.ended) {
+        stopAudio();
+        pauseAsr();
+        unduck();
+        return;
+      }
+      if (video.ended) return;
+      if (state.mode === "asr") ensureAsr(video);
       beginDuck(video);
-      if (state.mode === "asr") {
-        ensureAsr(video);
-        return;
-      }
+      if (state.mode === "asr") return;
       if (!state.segments.length) return;
       const index = root.TingyiSegment.indexAt(state.segments, video.currentTime);
       if (index < 0) {
@@ -777,8 +804,11 @@
       if (!state.settings) return;
       state.settings = { ...state.settings, ...patch };
       if (patch.original != null && state.ducking && state.bound) {
-        state.ignoreVolume = true;
-        state.bound.volume = state.savedVolume * (Number(patch.original) / 100);
+        const level = state.savedVolume * (Number(patch.original) / 100);
+        if (!root.TingyiASR.setDuck(state.bound, level)) {
+          state.ignoreVolume = true;
+          state.bound.volume = level;
+        }
       }
       if (patch.dubbed != null && state.gain) {
         state.gain.gain.value = Math.min(1, Math.max(0, Number(patch.dubbed) / 100));
@@ -877,11 +907,16 @@
       }));
       const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);
       if (!study.ok) return study;
+      const extra = await Promise.race([
+        polishTranscript(segments),
+        wait(2500).then(() => ""),
+      ]);
+      if (extra) {
+        study.overview = extra.replace(/^#+\s*/gm, "").trim().slice(0, 500);
+        study.method = "summarizer";
+      }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
-      let markdown = root.TingyiNotes.toMarkdown(study, title);
-      const extra = await polishTranscript(segments);
-      if (extra) markdown += `\n\n## 本机模型润色\n\n${extra}\n`;
-      return { ...study, markdown };
+      return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
     }
 
     function seekTo(time) {
@@ -912,6 +947,13 @@
       event.stopPropagation();
       toggle();
     });
+    toolsButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      panel.hidden = true;
+      ui.open("menu");
+      placeOverlays();
+    });
 
     document.addEventListener("keydown", (event) => {
       if (event.key !== "D" && event.key !== "d") return;
@@ -922,6 +964,15 @@
       event.stopPropagation();
       toggle();
     }, true);
+
+    function signature(settings) {
+      if (!settings) return "";
+      return JSON.stringify([
+        settings.enabled, settings.sourceLang, settings.targetLang, settings.gender, settings.voice,
+        settings.original, settings.dubbed, settings.subtitleMode, settings.subtitleSize,
+        settings.subtitlePosition, settings.glossary,
+      ]);
+    }
 
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || !changes[root.TingyiSettings.KEY]) return;

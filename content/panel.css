@@ -297,6 +297,30 @@
 
 .ty-sheet { top: 58px; max-height: 420px; }
 
+.ty-sheet-float {
+  position: absolute;
+  z-index: 10001;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: min(70vh, 520px);
+  top: auto;
+  right: 12px;
+  bottom: 64px;
+  left: auto;
+  padding: 12px;
+  background: #fff;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 18px 50px rgba(20, 40, 30, 0.16);
+}
+
+.ty-local-bar > .ty-tools-btn,
+.ytp-right-controls > .ty-tools-btn,
+.bpx-player-control-bottom-right > .ty-tools-btn,
+.vjs-control-bar > .ty-tools-btn {
+  width: 36px;
+}
+
 .ty-pop input[type="search"],
 .ty-sheet input[type="text"] {
   width: 100%;

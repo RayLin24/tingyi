@@ -28,11 +28,11 @@ TingyiEngine.start({
   isAd: () => false,
   loadCues(_video, settings) {
     if (!cues?.length) return null;
-    const sourceLang = cues.languageCode || "";
+    const sourceLang = settings.sourceLang && settings.sourceLang !== "auto" ? settings.sourceLang : "";
     return {
       cues,
       sourceLang,
-      skipTranslation: TingyiLang.sameLanguage(sourceLang, settings.targetLang),
+      skipTranslation: !sourceLang || TingyiLang.sameLanguage(sourceLang, settings.targetLang),
     };
   },
 });

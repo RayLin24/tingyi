@@ -48,7 +48,7 @@
       '  <label class="ty-mini"><span><em>Size</em><b data-size-label>18 px</b></span><input data-size type="range" min="12" max="40" step="1"></label>',
       '  <label class="ty-mini"><span><em>Position</em><b data-pos-label>12 %</b></span><input data-pos type="range" min="0" max="40" step="1"></label>',
       "</div>",
-      options.study === false ? "" : '<div class="ty-rule"></div><div class="ty-links"><button type="button" data-open="chapters">章节速览</button><button type="button" data-open="notes">学习笔记</button><button type="button" data-open="glossary">术语</button></div>',
+      variant === "popup" ? '<div class="ty-rule"></div><div class="ty-links"><button type="button" data-open="chapters">章节速览</button><button type="button" data-open="notes">学习笔记</button><button type="button" data-open="glossary">术语</button></div>' : "",
       '<div class="ty-pop" data-pop hidden></div>',
       '<div class="ty-sheet" data-sheet hidden></div>',
       options.catalog ? '<div class="ty-catalog" data-catalog></div>' : "",
@@ -292,8 +292,37 @@
       }
     }
 
+    function floatSheet() {
+      if (variant !== "panel") return;
+      const host = container.parentElement || document.body;
+      if (sheet.parentElement !== host) host.append(sheet);
+      sheet.classList.add("ty-sheet-float");
+    }
+
+    function openMenu() {
+      closePop();
+      floatSheet();
+      sheet.hidden = false;
+      sheet.replaceChildren();
+      const title = document.createElement("h3");
+      title.textContent = "听译";
+      const row = document.createElement("div");
+      row.className = "ty-links";
+      [["chapters", "章节速览"], ["notes", "学习笔记"], ["glossary", "术语"]].forEach(([kind, label]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", () => open(kind));
+        row.append(button);
+      });
+      const hint = document.createElement("p");
+      hint.textContent = "章节和笔记在这条设置卡外面。点章节会跳到对应时间，配音跟着走。";
+      sheet.append(title, row, hint);
+    }
+
     async function openStudy(kind) {
       closePop();
+      floatSheet();
       const study = await options.loadStudy?.();
       sheet.hidden = false;
       sheet.replaceChildren();
@@ -358,6 +387,7 @@
 
     function openGlossary() {
       closePop();
+      floatSheet();
       sheet.hidden = false;
       sheet.replaceChildren();
       const back = document.createElement("button");
@@ -454,12 +484,14 @@
     bindRange(size, 12, 40, sizeLabel, "subtitleSize", (value) => `${value} px`, true);
     bindRange(position, 0, 40, posLabel, "subtitlePosition", (value) => `${value} %`, true);
 
+    function open(kind) {
+      if (kind === "menu") openMenu();
+      else if (kind === "glossary") openGlossary();
+      else openStudy(kind);
+    }
+
     container.querySelectorAll("[data-open]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const kind = button.dataset.open;
-        if (kind === "glossary") openGlossary();
-        else openStudy(kind);
-      });
+      button.addEventListener("click", () => open(button.dataset.open));
     });
 
     container.addEventListener("mousedown", (event) => event.stopPropagation());
@@ -471,6 +503,7 @@
       setStatus,
       closePop,
       closeSheet,
+      open,
       element: container,
     };
   }

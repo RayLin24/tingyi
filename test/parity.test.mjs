@@ -101,7 +101,26 @@ longSegments[7].end = 360;
 const study = buildStudy(longSegments, glossary);
 assert(study.ok && study.chapters.length >= 4, JSON.stringify(study.chapters?.map((chapter) => chapter.title)));
 const markdown = toMarkdown(study, "笔记");
-assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 200));
+assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 240));
+assert(!markdown.includes("这是免费抽取式笔记") && !markdown.includes("第一点"), "no placeholder copy");
+
+const topics = [
+  { start: 0, end: 20, text: "光合作用把阳光、水和二氧化碳变成植物能用的糖。" },
+  { start: 22, end: 40, text: "叶绿体是进行光合作用的地方。" },
+  { start: 70, end: 90, text: "法国大革命从巴黎的巴士底狱开始。" },
+  { start: 92, end: 110, text: "巴士底狱被攻占之后，国民议会宣布人权。" },
+  { start: 140, end: 160, text: "酸面团靠野生酵母慢慢发酵。" },
+  { start: 162, end: 180, text: "面团醒发时会产生二氧化碳，所以面包会膨胀。" },
+  { start: 220, end: 240, text: "天空呈蓝色是因为空气把蓝光散射得更多。" },
+  { start: 242, end: 260, text: "日落时阳光穿过更厚的大气，红光留下来。" },
+  { start: 300, end: 320, text: "水循环包括蒸发、凝结和降水。" },
+  { start: 322, end: 340, text: "云里的水滴变大以后就会落到地面。" },
+];
+const topical = buildStudy(topics, []);
+assert(topical.ok, topical.reason);
+const blob = topical.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
+assert(blob.includes("光合作用") && blob.includes("法国大革命") && blob.includes("酸面团") && blob.includes("水循环"), blob);
+assert(topical.chapters.every((chapter) => chapter.title && chapter.bullets.length), JSON.stringify(topical.chapters));
 
 const chosen = chooseTrack([
   { baseUrl: "https://example.com/en", languageCode: "en", kind: "asr" },
