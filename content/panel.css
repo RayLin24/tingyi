@@ -512,10 +512,16 @@
 }
 
 .ty-sub-source {
-  margin-top: 3px;
+  display: block;
+  margin-top: 8px;
   color: rgba(255, 255, 255, 0.82);
   font-size: 0.72em;
   line-height: 1.35;
+}
+
+video.ty-hide-cues::cue {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .ty-badge {

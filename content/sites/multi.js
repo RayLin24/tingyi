@@ -108,7 +108,7 @@
   async function tracksFromVideo(video, settings) {
     const list = [...(video.textTracks || [])];
     list.forEach((track) => {
-      if (track.mode === "disabled") track.mode = "hidden";
+      if (track.mode !== "hidden") track.mode = "hidden";
     });
     await new Promise((resolve) => setTimeout(resolve, 400));
     const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);

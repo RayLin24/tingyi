@@ -243,12 +243,25 @@
       sub.hidden = true;
     }
 
+    function hideNativeCaptions(video) {
+      const mode = state.settings?.subtitleMode || "bilingual";
+      const node = video || state.bound || adapter.video?.();
+      if (!node) return;
+      node.classList.toggle("ty-hide-cues", mode !== "off");
+      const list = node.textTracks;
+      if (!list || mode === "off") return;
+      for (let index = 0; index < list.length; index += 1) {
+        if (list[index].mode === "showing") list[index].mode = "hidden";
+      }
+    }
+
     function showSub(segment, partial) {
       const mode = state.settings?.subtitleMode || "bilingual";
       if (mode === "off") {
         hideSub();
         return;
       }
+      hideNativeCaptions();
       const translated = segment?.translated || partial || "";
       const source = segment?.text || partial || "";
       if (mode === "original") {
@@ -522,7 +535,19 @@
       state.playing = index;
       state.playedRate = video.playbackRate || 1;
       state.finished = -1;
-      setStatus("Dubbing in sync", "sync");
+      notePlaying(buffer);
+    }
+
+    function notePlaying(buffer) {
+      let peak = 0;
+      const data = buffer?.getChannelData?.(0);
+      if (data?.length) {
+        const step = Math.max(1, Math.floor(data.length / 3000));
+        for (let index = 0; index < data.length; index += step) peak = Math.max(peak, Math.abs(data[index]));
+      }
+      const dur = Number(buffer?.duration) || 0;
+      const running = state.ctx?.state || "";
+      setStatus(`Dubbing in sync · ${dur.toFixed(2)}s · peak ${peak.toFixed(2)} · ${running}`, "sync");
     }
 
     async function prepare(index, gen) {
@@ -651,7 +676,7 @@
           stopAudio();
           source.start();
           state.source = source;
-          setStatus("Dubbing in sync", "sync");
+          notePlaying(buffer);
         }).catch(() => {
           state.useSystemVoice = true;
           setStatus("在线语音不可用，改用系统语音", "error");
@@ -665,6 +690,7 @@
       const video = adapter.video?.();
       if (!video || !state.settings) return;
       bind(video);
+      hideNativeCaptions(video);
       placeOverlays();
       if (window === window.top && video.clientWidth > 200 && !state.claimedTop) {
         state.claimedTop = true;
