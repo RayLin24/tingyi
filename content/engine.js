@@ -147,12 +147,15 @@
         button.style.top = "";
         toolsButton.style.left = "";
         toolsButton.style.top = "";
-        if (!host.contains(button)) {
-          if (adapter.placeButton) adapter.placeButton(host, button);
-          else if (adapter.buttonPlacement === "prepend") host.prepend(button);
+        if (adapter.placeButton) adapter.placeButton(host, button);
+        else if (!host.contains(button)) {
+          if (adapter.buttonPlacement === "prepend") host.prepend(button);
           else host.append(button);
         }
-        if (!host.contains(toolsButton)) host.insertBefore(toolsButton, button);
+        const anchor = button.parentElement;
+        if (anchor && button.isConnected && toolsButton.nextElementSibling !== button) {
+          try { anchor.insertBefore(toolsButton, button); } catch { anchor.append(toolsButton); }
+        }
       } else if (adapter.video?.()) {
         button.classList.add("ty-btn-float");
         toolsButton.classList.add("ty-btn-float");
@@ -861,15 +864,20 @@
       }
     }
 
+    let applyGen = 0;
     async function apply(patch) {
       const previous = state.settings;
+      const gen = ++applyGen;
+      state.settings = { ...state.settings, ...patch };
       writes += 1;
       try {
-        state.settings = await root.TingyiSettings.save(patch);
+        const saved = await root.TingyiSettings.save(patch);
+        if (gen !== applyGen) return;
+        state.settings = saved;
         reflect();
         react(previous);
       } finally {
-        setTimeout(() => { writes -= 1; }, 100);
+        setTimeout(() => { writes -= 1; }, 150);
       }
     }
 

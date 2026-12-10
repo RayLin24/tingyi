@@ -48,7 +48,6 @@
       '  <label class="ty-mini"><span><em>Size</em><b data-size-label>18 px</b></span><input data-size type="range" min="12" max="40" step="1"></label>',
       '  <label class="ty-mini"><span><em>Position</em><b data-pos-label>12 %</b></span><input data-pos type="range" min="0" max="40" step="1"></label>',
       "</div>",
-      variant === "popup" ? '<div class="ty-rule"></div><div class="ty-links"><button type="button" data-open="chapters">章节速览</button><button type="button" data-open="notes">学习笔记</button><button type="button" data-open="glossary">术语</button></div>' : "",
       '<div class="ty-pop" data-pop hidden></div>',
       '<div class="ty-sheet" data-sheet hidden></div>',
       options.catalog ? '<div class="ty-catalog" data-catalog></div>' : "",
@@ -362,8 +361,9 @@
       }
       const title = document.createElement("h3");
       title.textContent = "学习笔记";
-      const preview = document.createElement("p");
-      preview.textContent = study.markdown;
+      const preview = document.createElement("div");
+      preview.className = "ty-md";
+      preview.innerHTML = root.TingyiNotes.markdownToHtml(study.markdown);
       const bar = document.createElement("div");
       bar.className = "ty-row2";
       const copy = document.createElement("button");

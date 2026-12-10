@@ -89,8 +89,12 @@
     },
     placeButton(host, button) {
       const gear = host.querySelector(".ytp-settings-button");
-      if (gear) host.insertBefore(button, gear);
-      else host.append(button);
+      const parent = gear?.parentElement;
+      if (gear && parent) {
+        if (button.nextElementSibling !== gear) parent.insertBefore(button, gear);
+        return;
+      }
+      if (!host.contains(button)) host.append(button);
     },
     mount() {
       return playerEl() || document.body;

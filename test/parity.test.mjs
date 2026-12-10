@@ -134,4 +134,27 @@ const sourced = chooseTrack([
 assert(sourced.baseUrl.endsWith("/ja") && !sourced.skipTranslation, JSON.stringify(sourced));
 assert(sameLanguage("zh-TW", "zh-Hant") && !sameLanguage("zh-CN", "zh-TW"), "chinese families");
 
+const store = { tingyi: normalize({ subtitleSize: 18, subtitlePosition: 12, enabled: true }) };
+globalThis.chrome = {
+  storage: {
+    local: {
+      async get(key) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { [key]: store[key] };
+      },
+      async set(values) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        Object.assign(store, values);
+      },
+    },
+  },
+};
+const [savedSize, savedPosition] = await Promise.all([
+  globalThis.TingyiSettings.save({ subtitleSize: 32 }),
+  globalThis.TingyiSettings.save({ subtitlePosition: 28 }),
+]);
+assert(savedPosition.subtitleSize === 32 && savedPosition.subtitlePosition === 28, JSON.stringify(savedPosition));
+assert(store.tingyi.subtitleSize === 32 && store.tingyi.subtitlePosition === 28, JSON.stringify(store.tingyi));
+assert(savedSize.subtitleSize === 32, JSON.stringify(savedSize));
+
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

@@ -8,7 +8,6 @@ fine.textContent = `${counts.languages} languages · ${counts.voices} voices · 
 const ui = TingyiControls.mount(app, {
   variant: "popup",
   catalog: true,
-  loadStudy: async () => ({ ok: false, reason: "章节和学习笔记在正在播放的视频页面里生成。" }),
   onChange: async (patch) => {
     const settings = await TingyiSettings.save(patch);
     ui.update(settings);
