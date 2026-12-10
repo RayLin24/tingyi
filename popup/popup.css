@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  --ink: #16140f;
+  --paper: #f4efe4;
+  --filament: #e7a31a;
+  --dim: #a39886;
+  --line: rgba(244, 239, 228, 0.14);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  width: 300px;
+  margin: 0;
+  padding: 16px 16px 14px;
+  background:
+    linear-gradient(#e7a31a, #e7a31a) 0 0 / 100% 3px no-repeat,
+    #16140f;
+  color: var(--paper);
+  font-family: "Sitka Text", "Palatino Linotype", "Microsoft YaHei", serif;
+}
+
+.kicker {
+  margin: 8px 0 0;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--filament);
+}
+
+h1 {
+  margin: 4px 0 6px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.deck, .note, .field span, .switch span {
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.deck {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+
+.field, .switch {
+  display: flex;
+  margin-bottom: 10px;
+}
+
+.field {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field span, .switch span {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.switch {
+  align-items: center;
+  gap: 8px;
+}
+
+select, input[type="range"] {
+  width: 100%;
+  accent-color: var(--filament);
+}
+
+select {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #221f19;
+  color: var(--paper);
+  padding: 7px 8px;
+  font: 13px "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #d9c7a2;
+}
