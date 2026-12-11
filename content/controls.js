@@ -385,6 +385,7 @@
       title.textContent = "学习笔记";
       const preview = document.createElement("div");
       preview.className = "ty-md";
+      preview.lang = "zh-CN";
       preview.innerHTML = root.TingyiNotes.markdownToHtml(study.markdown);
       const bar = document.createElement("div");
       bar.className = "ty-row2";

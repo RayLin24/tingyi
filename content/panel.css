@@ -299,6 +299,8 @@
   color: #1d2127;
   font-size: 13px;
   line-height: 1.45;
+  word-break: keep-all;
+  line-break: strict;
 }
 
 .ty-sheet-expand .ty-md {
