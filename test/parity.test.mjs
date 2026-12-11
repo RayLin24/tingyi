@@ -80,10 +80,12 @@ const withContext = await translateLines(["It stores the model."], {
   source: "en",
   target: "zh-CN",
   glossary: [],
-  contextBefore: "The GPU is fast.",
+  contextBefore: "The GPU is fast.\nIt is small.",
   translateText: async (text) => {
     const lines = text.split("\n");
-    if (lines[0] !== "The GPU is fast." || lines[1] !== "It stores the model.") throw new Error(text);
+    if (lines.length !== 3 || lines[0] !== "The GPU is fast." || lines[1] !== "It is small." || lines[2] !== "It stores the model.") {
+      throw new Error(text);
+    }
     return lines.map((line) => `译:${line}`).join("\n");
   },
 });

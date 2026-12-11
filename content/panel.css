@@ -595,4 +595,13 @@ video.ty-hide-cues::cue {
   border-radius: 0 0 16px 16px;
 }
 .ty-local-bar > .ty-btn { width: 40px; height: 100%; }
+.ty-local-bar > .ty-btn[aria-label="听译"] {
+  width: auto;
+  padding: 0 8px;
+  gap: 4px;
+}
+.ty-dub-flag {
+  font: 700 12px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  line-height: 1;
+}
 .ty-files { display: flex; gap: 12px; margin-top: 12px; font-size: 14px; }

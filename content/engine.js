@@ -71,7 +71,7 @@
     button.className = "ty-btn";
     button.title = "听译 (Shift+D)";
     button.setAttribute("aria-label", "听译");
-    button.innerHTML = WAVE;
+    button.innerHTML = `${WAVE}<b class="ty-dub-flag">关</b>`;
 
     const toolsButton = document.createElement("button");
     toolsButton.type = "button";
@@ -186,6 +186,7 @@
       sub.style.bottom = `${rootBox.bottom - videoBox.bottom + (videoBox.height * pos / 100)}px`;
       sub.style.width = `${Math.max(120, Math.min(videoBox.width * 0.9, 760))}px`;
       sub.style.fontSize = `${size}px`;
+      sub.style.transform = "translateX(-50%)";
       badge.style.left = `${videoBox.left - rootBox.left + 12}px`;
       badge.style.top = `${videoBox.top - rootBox.top + 12}px`;
       const rect = button.getBoundingClientRect();
@@ -200,6 +201,26 @@
         panel.style.top = "auto";
         panel.style.bottom = `${Math.max(8, rootBox.bottom - rect.top + 8)}px`;
       }
+      keepSubtitleClear(sub, panel, videoBox, rootBox);
+    }
+
+    function keepSubtitleClear(subtitle, card, videoBox, rootBox) {
+      if (card.hidden) return;
+      const cardBox = card.getBoundingClientRect();
+      const subBox = subtitle.getBoundingClientRect();
+      const overlaps = cardBox.left < subBox.right - 4 && cardBox.right > subBox.left + 4
+        && cardBox.top < subBox.bottom && cardBox.bottom > subBox.top;
+      if (!overlaps) return;
+      const pad = 16;
+      const leftSpace = cardBox.left - videoBox.left;
+      const rightSpace = videoBox.right - cardBox.right;
+      const useRight = rightSpace >= leftSpace;
+      const space = Math.max(80, (useRight ? rightSpace : leftSpace) - pad * 2);
+      const center = useRight
+        ? cardBox.right + pad + space / 2
+        : videoBox.left + pad + space / 2;
+      subtitle.style.left = `${center - rootBox.left}px`;
+      subtitle.style.width = `${Math.min(space, 760)}px`;
     }
 
     function openPanel() {
@@ -221,6 +242,8 @@
       button.dataset.on = String(dubbing);
       button.title = dubbing ? "听译 配音开 (Shift+D)" : "听译 配音关 (Shift+D)";
       button.setAttribute("aria-pressed", String(dubbing));
+      const flag = button.querySelector(".ty-dub-flag");
+      if (flag) flag.textContent = dubbing ? "配音开" : "配音关";
       ui.update(state.settings);
       placeOverlays();
       paintBadge();
@@ -457,7 +480,13 @@
       for (let cursor = Math.max(0, index - 2); cursor < Math.min(state.segments.length, index + 3); cursor += 1) {
         if (!state.memory.has(memKey(state.segments[cursor].text))) indexes.push(cursor);
       }
-      const previous = indexes.length && indexes[0] > 0 ? state.segments[indexes[0] - 1] : null;
+      const contextLines = [];
+      if (indexes.length) {
+        for (let cursor = Math.max(0, indexes[0] - 2); cursor < indexes[0]; cursor += 1) {
+          const text = String(state.segments[cursor]?.text || "").trim();
+          if (text) contextLines.push(text);
+        }
+      }
       let failed = false;
       const translated = await root.TingyiTranslate.translateLines(indexes.map((cursor) => state.segments[cursor].text), {
         source: state.sourceLang || "auto",
@@ -465,7 +494,7 @@
         glossary: state.settings.glossary,
         cache: state.memory,
         batchSize: 5,
-        contextBefore: previous ? previous.text : "",
+        contextBefore: contextLines.join("\n"),
         translateText: (text) => translateText(text, state.sourceLang),
         onError: () => { failed = true; },
       });
