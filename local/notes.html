@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>听译笔记</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1d2127; }
+    header { display: flex; gap: 8px; padding: 12px 16px; background: #e7f6ee; position: sticky; top: 0; }
+    button { border: 0; border-radius: 999px; background: #1a9d55; color: #fff; font-weight: 700; padding: 8px 14px; cursor: pointer; }
+    main { max-width: 760px; margin: 0 auto; padding: 8px 20px 48px; }
+    h1 { font-size: 28px; }
+    h2 { font-size: 18px; margin-top: 22px; }
+    @media print { header { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <button type="button" data-print>保存为 PDF</button>
+    <button type="button" data-word>下载 Word</button>
+  </header>
+  <main id="doc"></main>
+  <script src="../lib/notes.js"></script>
+  <script src="notes.js"></script>
+</body>
+</html>

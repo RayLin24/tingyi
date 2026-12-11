@@ -1,0 +1,287 @@
+import { readFileSync } from "node:fs";
+
+function load(path) {
+  eval(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+load("../lib/catalog.js");
+load("../lib/languages.js");
+load("../lib/settings.js");
+load("../lib/subs.js");
+load("../lib/translate.js");
+load("../lib/notes.js");
+load("../lib/captions.js");
+load("../lib/segment.js");
+
+const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
+const { normalize } = globalThis.TingyiSettings;
+const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
+const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext } = globalThis.TingyiTranslate;
+const { buildStudy, toMarkdown, isChatter, stripMarkers, toDocx } = globalThis.TingyiNotes;
+const { chooseTrack } = globalThis.TingyiCaptions;
+
+function assert(condition, message) {
+  if (!condition) {
+    console.error(message);
+    process.exit(1);
+  }
+}
+
+const counts = stats();
+assert(counts.languages === 75, `languages ${counts.languages}`);
+assert(counts.voices >= 300, `voices ${counts.voices}`);
+assert(counts.locales >= 140, `locales ${counts.locales}`);
+const japanese = byCode("ja-JP");
+assert(labelOf("ja-JP") === "日本語", japanese.label);
+assert(japanese.voices.some((voice) => voice.name === "七海" && voice.gender === "female"), "nanami");
+assert(byCode("es-MX").voices.some((voice) => voice.name === "Jorge" && voice.gender === "male"), "jorge");
+assert(voiceFor({ targetLang: "ja-JP", gender: "female", voice: "" }) === "ja-JP-NanamiNeural", "default nanami");
+
+const migrated = normalize({
+  targetLang: "zh",
+  voice: "zh-CN-YunxiNeural",
+  duck: 18,
+  subtitles: true,
+});
+assert(migrated.targetLang === "zh-CN", migrated.targetLang);
+assert(migrated.gender === "male", migrated.gender);
+assert(migrated.voice === "zh-CN-YunxiNeural", migrated.voice);
+assert(migrated.original === 18, `kept duck ${migrated.original}`);
+assert(migrated.subtitleMode === "bilingual", migrated.subtitleMode);
+assert(migrated.subtitleSize === 18 && migrated.subtitlePosition === 12, "subtitle defaults");
+
+const fresh = normalize({});
+assert(fresh.original === 20 && fresh.dubbed === 100, "new volume defaults");
+assert(fresh.sourceLang === "auto" && fresh.gender === "female", "new source and gender");
+assert(fresh.voice === "zh-CN-XiaoxiaoNeural", fresh.voice);
+
+const srt = parseSrt("1\n00:00:01,000 --> 00:00:02,500\nHello there.\n\n2\n00:00:03,000 --> 00:00:04,000\nNext line\n");
+assert(srt.length === 2 && srt[0].start === 1 && srt[0].text === "Hello there.", JSON.stringify(srt));
+const vtt = parseVtt("WEBVTT\n\n00:00:00.000 --> 00:00:01.200\n<c>Hi</c> there\n");
+assert(vtt.length === 1 && vtt[0].text === "Hi there", JSON.stringify(vtt));
+const bili = parseCaptionFile(JSON.stringify({ body: [{ from: 1, to: 2, content: "你好" }] }));
+assert(bili.length === 1 && bili[0].text === "你好", JSON.stringify(bili));
+
+const glossary = [{ source: "GPU", target: "显卡" }];
+const hidden = protectLines(["The GPU is fast"], glossary);
+assert(hidden.texts[0].includes("{{0}}") && !hidden.texts[0].includes("GPU"), hidden.texts[0]);
+assert(restore(hidden.texts[0], hidden.maps[0]) === "The GPU is fast".replace("GPU", "显卡"), restore(hidden.texts[0], hidden.maps[0]));
+
+const translated = await translateLines(["Hello GPU.", "Second line."], {
+  source: "en",
+  target: "zh-CN",
+  glossary,
+  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+});
+assert(translated[0] === "译:Hello 显卡.", JSON.stringify(translated));
+assert(translated[1] === "译:Second line.", translated[1]);
+
+const withContext = await translateLines(["It stores the model."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: "The GPU is fast.\nIt is small.",
+  translateText: async (text) => {
+    const lines = text.split("\n");
+    if (lines.length !== 3 || lines[0] !== "The GPU is fast." || lines[1] !== "It is small." || lines[2] !== "It stores the model.") {
+      throw new Error(text);
+    }
+    return lines.map((line) => `译:${line}`).join("\n");
+  },
+});
+assert(withContext[0] === "译:It stores the model.", JSON.stringify(withContext));
+
+const tail = fitContext(["alpha", "beta", "gamma", "delta"], "Go.", 16);
+assert(JSON.stringify(tail) === JSON.stringify(["gamma", "delta"]), JSON.stringify(tail));
+const many = Array.from({ length: 6 }, (_, index) => `Earlier line ${index}.`);
+const wide = fitContext(many, "Now.", 8000);
+assert(wide.length === 6 && wide[5] === "Earlier line 5.", JSON.stringify(wide));
+const packedSame = packContext(["alpha", "beta", "gamma"], "Go.", 8000);
+assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"]), JSON.stringify(packedSame));
+const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
+const packed = packContext(longContext, "Now the player starts.", 420);
+assert(packed.length > 1 && packed[0].includes(";") && packed[0].includes("Sentence 0"), JSON.stringify(packed[0]));
+assert(packed[packed.length - 1].includes("Sentence 39"), packed[packed.length - 1]);
+assert(packed.join("\n").length + 1 + "Now the player starts.".length <= 420, String(packed.join("\n").length));
+const seenContext = [];
+const withPlayer = await translateLines(["This is the Bilibili player."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: many.join("\n"),
+  translateText: async (text) => {
+    seenContext.push(text);
+    if (text.includes("\n")) {
+      return `${many.map((line) => `前文:${line}`).join("\n")}\n这是比利比利球员。`;
+    }
+    return "这是Bilibili播放器。";
+  },
+});
+assert(withPlayer[0] === "这是Bilibili播放器。", withPlayer[0]);
+assert(seenContext[0].split("\n").length === 7, seenContext[0]);
+assert(seenContext.includes("This is the Bilibili player."), seenContext.join(" || "));
+
+assert(needsPublicPlayerSense("This is the Bilibili player.", "这是比利比利球员。"), "named player person sense");
+assert(needsPublicPlayerSense("This is the Coursera player.", "这是 Coursera 玩家。"), "coursera person sense");
+assert(!needsPublicPlayerSense("This is the X player.", "这是X播放器。"), "one-letter name already says media player");
+assert(!needsPublicPlayerSense("The player paused the video.", "播放器暂停了视频。"), "media reading stays");
+assert(!needsPublicPlayerSense("The basketball player is fast.", "篮球运动员很快。"), "sport collocation is not retouched");
+assert(!needsPublicPlayerSense("The game player reached the next level.", "游戏玩家达到了下一个层次。"), "game collocation is not retouched");
+
+const onDevice = {
+  "This is the Bilibili player.": "这是比利比利球员。",
+  "This is the Coursera player.": "这是 Coursera 玩家。",
+  "This is the Gumroad player.": "这是Gumroad玩家。",
+  "This is the X player.": "这是X播放器。",
+  "This is the Lakers player.": "这是湖人队的球员。",
+  "The player paused the video.": "播放器暂停了视频。",
+  "The game player reached the next level.": "游戏玩家达到了下一个层次。",
+};
+const publicSense = {
+  "This is the Bilibili player.": "这是Bilibili播放器。",
+  "This is the Coursera player.": "这是 Coursera 播放器。",
+  "This is the Gumroad player.": "这是Gumroad播放器。",
+  "This is the Lakers player.": "这是湖人队球员。",
+};
+const alone = [];
+const sensed = await translateLines(Object.keys(onDevice), {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  batchSize: 8,
+  translateText: async (text) => {
+    if (!text.includes("\n")) alone.push(text);
+    if (text.includes("\n")) return text.split("\n").map((line) => onDevice[line]).join("\n");
+    return publicSense[text] || onDevice[text];
+  },
+});
+assert(sensed[0] === "这是Bilibili播放器。", sensed[0]);
+assert(sensed[1] === "这是 Coursera 播放器。", sensed[1]);
+assert(sensed[2] === "这是Gumroad播放器。", sensed[2]);
+assert(sensed[3] === "这是X播放器。", sensed[3]);
+assert(sensed[4] === "这是湖人队球员。", sensed[4]);
+assert(sensed[5] === "播放器暂停了视频。", sensed[5]);
+assert(sensed[6] === "游戏玩家达到了下一个层次。", sensed[6]);
+assert(alone.includes("This is the Bilibili player.") && alone.includes("This is the Lakers player."), alone.join("|"));
+assert(!alone.includes("This is the X player.") && !alone.includes("The player paused the video."), alone.join("|"));
+assert(!alone.includes("The game player reached the next level."), alone.join("|"));
+
+let errors = 0;
+const failed = await translateLines(["Keep me"], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  translateText: async () => { throw new Error("down"); },
+  onError: () => { errors += 1; },
+});
+assert(failed[0] === "Keep me" && errors > 0, "translation failure falls back");
+
+assert(isChatter("Please subscribe to my channel today"), "chatter");
+const short = buildStudy([
+  { start: 0, end: 4, text: "Too short for chapters and notes here." },
+], []);
+assert(!short.ok && short.reason.includes("5 分钟"), short.reason);
+
+const longSegments = Array.from({ length: 8 }, (_, index) => ({
+  start: index * 50,
+  end: index * 50 + 20,
+  text: `Chapter point ${index} explains the main idea with enough words to keep.`,
+}));
+longSegments[7].end = 360;
+const study = buildStudy(longSegments, glossary);
+assert(study.ok && study.chapters.length >= 4, JSON.stringify(study.chapters?.map((chapter) => chapter.title)));
+const markdown = toMarkdown(study, "笔记");
+assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 240));
+assert(!markdown.includes("这是免费抽取式笔记") && !markdown.includes("第一点"), "no placeholder copy");
+const listed = globalThis.TingyiNotes.withTranslatedSummary(
+  "- The old bridge is the only way.\n\n- People cross every morning.",
+  ["旧桥是唯一的路。", "人们每天早上过桥。"],
+);
+assert(listed === "- 旧桥是唯一的路。\n\n- 人们每天早上过桥。", listed);
+
+const topics = [
+  { start: 0, end: 20, text: "光合作用把阳光、水和二氧化碳变成植物能用的糖。" },
+  { start: 22, end: 40, text: "叶绿体是进行光合作用的地方。" },
+  { start: 70, end: 90, text: "法国大革命从巴黎的巴士底狱开始。" },
+  { start: 92, end: 110, text: "巴士底狱被攻占之后，国民议会宣布人权。" },
+  { start: 140, end: 160, text: "酸面团靠野生酵母慢慢发酵。" },
+  { start: 162, end: 180, text: "面团醒发时会产生二氧化碳，所以面包会膨胀。" },
+  { start: 220, end: 240, text: "天空呈蓝色是因为空气把蓝光散射得更多。" },
+  { start: 242, end: 260, text: "日落时阳光穿过更厚的大气，红光留下来。" },
+  { start: 300, end: 320, text: "水循环包括蒸发、凝结和降水。" },
+  { start: 322, end: 340, text: "云里的水滴变大以后就会落到地面。" },
+];
+const topical = buildStudy(topics, []);
+assert(topical.ok, topical.reason);
+const blob = topical.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
+assert(blob.includes("光合作用") && blob.includes("法国大革命") && blob.includes("酸面团") && blob.includes("水循环"), blob);
+assert(topical.chapters.every((chapter) => chapter.title && chapter.bullets.length), JSON.stringify(topical.chapters));
+
+const chosen = chooseTrack([
+  { baseUrl: "https://example.com/en", languageCode: "en", kind: "asr" },
+  { baseUrl: "https://example.com/zh", languageCode: "zh-Hans", kind: "" },
+], "zh-CN");
+assert(chosen.skipTranslation && chosen.baseUrl.endsWith("/zh"), JSON.stringify(chosen));
+const sourced = chooseTrack([
+  { baseUrl: "https://example.com/ja", languageCode: "ja", kind: "" },
+  { baseUrl: "https://example.com/en", languageCode: "en", kind: "" },
+], "zh-CN", "ja-JP");
+assert(sourced.baseUrl.endsWith("/ja") && !sourced.skipTranslation, JSON.stringify(sourced));
+assert(sameLanguage("zh-TW", "zh-Hant") && !sameLanguage("zh-CN", "zh-TW"), "chinese families");
+
+const store = { tingyi: normalize({ subtitleSize: 18, subtitlePosition: 12, enabled: true }) };
+globalThis.chrome = {
+  storage: {
+    local: {
+      async get(key) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { [key]: store[key] };
+      },
+      async set(values) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        Object.assign(store, values);
+      },
+    },
+  },
+};
+const [savedSize, savedPosition] = await Promise.all([
+  globalThis.TingyiSettings.save({ subtitleSize: 32 }),
+  globalThis.TingyiSettings.save({ subtitlePosition: 28 }),
+]);
+assert(savedPosition.subtitleSize === 32 && savedPosition.subtitlePosition === 28, JSON.stringify(savedPosition));
+assert(store.tingyi.subtitleSize === 32 && store.tingyi.subtitlePosition === 28, JSON.stringify(store.tingyi));
+assert(savedSize.subtitleSize === 32, JSON.stringify(savedSize));
+
+load("../lib/asr.js");
+const repair = globalThis.TingyiASR.repairTranscript;
+const heard = "This is a spoken caption test. The train leaves at noon and the sky is closed.";
+const repaired = repair(heard);
+assert(repaired === "This is a spoken caption test. The train leaves at noon and the sky is clear.", repaired);
+assert(repair("The shop is closed for the night.") === "The shop is closed for the night.", "shop stays closed");
+assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
+
+assert(stripMarkers("这座桥是过河的唯一*途径。") === "这座桥是过河的唯一途径。", "mid asterisk");
+assert(stripMarkers("都会使用这座桥*。") === "都会使用这座桥。", "trailing asterisk");
+assert(stripMarkers("这座桥位于*河对岸。") === "这座桥位于河对岸。", "leading word asterisk");
+assert(stripMarkers("桥是唯一的*途径*。") === "桥是唯一的途径。", "paired asterisk");
+assert(stripMarkers("* \\* The old stone bridge is the only access.") === "The old stone bridge is the only access.", "summarizer bullet");
+assert(stripMarkers("GPU → 显卡") === "GPU → 显卡", "glossary stays");
+const dirty = {
+  ok: true,
+  method: "summarizer",
+  chapterMethod: "summarizer",
+  excerpt: "唯一*途径。",
+  overview: "都会使用这座桥*。",
+  terms: [{ source: "GPU", target: "显卡" }],
+  chapters: [{ start: 0, end: 40, title: "这座桥是过河的唯一*途径。", bullets: ["这座桥位于*河对岸。"] }],
+};
+const cleanMarkdown = toMarkdown(dirty, "笔记");
+assert(!cleanMarkdown.includes("*"), cleanMarkdown);
+const docx = toDocx(cleanMarkdown, "笔记");
+assert(docx[0] === 0x50 && docx[1] === 0x4b, "docx zip");
+const docxText = new TextDecoder().decode(docx);
+assert(docxText.includes("word/document.xml"), "docx part");
+const at = docxText.indexOf("唯一途径");
+assert(at > 0 && !docxText.slice(at - 6, at + 8).includes("*"), docxText.slice(Math.max(0, at - 12), at + 12));
+
+console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);
