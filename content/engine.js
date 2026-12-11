@@ -1031,7 +1031,7 @@
         const summary = await summarizer.summarize(text);
         summarizer.destroy?.();
         if (typeof summary !== "string") return "";
-        return summary.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\* /gm, "- ").trim();
+        return summary.replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*([^*\n]+)\*/g, "$1").replace(/^\* /gm, "- ").trim();
       } catch {
         return "";
       }
@@ -1093,7 +1093,6 @@
         wait(60000).then(() => ""),
       ]);
       if (extra) {
-        study.excerpt = study.overview;
         const target = state.settings?.targetLang || "zh-CN";
         let summary = extra.replace(/^#+\s*/gm, "").trim().slice(0, 1200);
         if (!root.TingyiLang.sameLanguage("en", target)) {
@@ -1106,6 +1105,7 @@
           });
           summary = root.TingyiNotes.withTranslatedSummary(summary, translated);
         }
+        study.excerpt = summary;
         study.overview = summary;
         study.method = "summarizer";
       }
