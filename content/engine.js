@@ -107,17 +107,21 @@
       onPlace: () => placeOverlays(),
       onSeek: (time) => seekTo(time),
       copyText: async (text) => {
+        downloadBlob("tingyi-notes.md", new Blob([text], { type: "text/markdown;charset=utf-8" }));
         const ok = await copyText(text);
-        ui.setStatus(ok ? "已复制 Markdown" : "复制失败", ok ? "info" : "error");
+        ui.setStatus(ok ? "已下载 Markdown" : "已下载 Markdown，复制失败", ok ? "info" : "error");
       },
       downloadWord: (study) => {
         const html = root.TingyiNotes.toWordHtml(study.markdown, "听译笔记");
         downloadBlob("tingyi-notes.doc", new Blob([html], { type: "application/msword" }));
         ui.setStatus("已下载 Word", "info");
       },
-      openPdf: async (study) => {
-        await chrome.storage.session.set({ tingyiNotes: { title: "听译笔记", markdown: study.markdown } });
-        chrome.runtime.sendMessage({ type: "open-page", url: "local/notes.html" });
+      openPdf: (study) => {
+        chrome.runtime.sendMessage({
+          type: "open-notes",
+          title: "听译笔记",
+          markdown: study.markdown,
+        });
       },
     });
 

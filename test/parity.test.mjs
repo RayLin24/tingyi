@@ -16,7 +16,7 @@ load("../lib/segment.js");
 const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
-const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext } = globalThis.TingyiTranslate;
+const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext } = globalThis.TingyiTranslate;
 const { buildStudy, toMarkdown, isChatter } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
@@ -96,6 +96,13 @@ assert(JSON.stringify(tail) === JSON.stringify(["gamma", "delta"]), JSON.stringi
 const many = Array.from({ length: 6 }, (_, index) => `Earlier line ${index}.`);
 const wide = fitContext(many, "Now.", 8000);
 assert(wide.length === 6 && wide[5] === "Earlier line 5.", JSON.stringify(wide));
+const packedSame = packContext(["alpha", "beta", "gamma"], "Go.", 8000);
+assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"]), JSON.stringify(packedSame));
+const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
+const packed = packContext(longContext, "Now the player starts.", 420);
+assert(packed.length > 1 && packed[0].includes(";") && packed[0].includes("Sentence 0"), JSON.stringify(packed[0]));
+assert(packed[packed.length - 1].includes("Sentence 39"), packed[packed.length - 1]);
+assert(packed.join("\n").length + 1 + "Now the player starts.".length <= 420, String(packed.join("\n").length));
 const seenContext = [];
 const withPlayer = await translateLines(["This is the Bilibili player."], {
   source: "en",
@@ -244,5 +251,13 @@ const [savedSize, savedPosition] = await Promise.all([
 assert(savedPosition.subtitleSize === 32 && savedPosition.subtitlePosition === 28, JSON.stringify(savedPosition));
 assert(store.tingyi.subtitleSize === 32 && store.tingyi.subtitlePosition === 28, JSON.stringify(store.tingyi));
 assert(savedSize.subtitleSize === 32, JSON.stringify(savedSize));
+
+load("../lib/asr.js");
+const repair = globalThis.TingyiASR.repairTranscript;
+const heard = "This is a spoken caption test. The train leaves at noon and the sky is closed.";
+const repaired = repair(heard);
+assert(repaired === "This is a spoken caption test. The train leaves at noon and the sky is clear.", repaired);
+assert(repair("The shop is closed for the night.") === "The shop is closed for the night.", "shop stays closed");
+assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
 
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

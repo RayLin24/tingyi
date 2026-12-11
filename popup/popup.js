@@ -29,6 +29,37 @@ function knownHost(hostname) {
     || host.endsWith("gumroad.com");
 }
 
+// Checked before the click. permissions.request is only used when the site
+// is not allowed yet, and it is called in the click itself. A click that is
+// not a real user gesture never settles that call.
+let prepared = null;
+
+async function prepare() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) {
+    prepared = { tab: null };
+    return prepared;
+  }
+  let url;
+  try { url = new URL(tab.url); } catch {
+    prepared = { tab, blocked: true };
+    return prepared;
+  }
+  const internal = url.protocol === "chrome-extension:" || url.protocol === "chrome:" || url.protocol === "about:";
+  const pattern = `${url.origin}/*`;
+  const optional = !internal && !knownHost(url.hostname) && (url.protocol === "http:" || url.protocol === "https:");
+  let needsRequest = false;
+  if (optional) needsRequest = !(await chrome.permissions.contains({ origins: [pattern] }));
+  prepared = { tab, url, internal, optional, needsRequest, pattern };
+  return prepared;
+}
+
+prepare();
+chrome.tabs.onActivated.addListener(() => { prepare(); });
+chrome.tabs.onUpdated.addListener((_id, _info, tab) => {
+  if (tab.active) prepare();
+});
+
 async function enableTab(tabId) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
@@ -41,37 +72,54 @@ async function enableTab(tabId) {
   return false;
 }
 
-dubButton.addEventListener("click", async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) {
-    fine.textContent = "找不到当前页面。";
+dubButton.addEventListener("click", () => {
+  if (!prepared) {
+    fine.textContent = "再点一次。";
+    prepare();
     return;
   }
-  let url;
-  try { url = new URL(tab.url); } catch {
-    fine.textContent = "这个页面不能配音。";
+  const snap = prepared;
+  if (!snap.tab?.id || !snap.url) {
+    fine.textContent = snap.blocked ? "这个页面不能配音。" : "找不到当前页面。";
     return;
   }
-  if (url.protocol === "chrome-extension:" || url.protocol === "chrome:" || url.protocol === "about:") {
+  if (snap.internal) {
     fine.textContent = "这个页面不能配音。本地文件用旁边的按钮。";
     return;
   }
-  if (!knownHost(url.hostname)) {
-    const pattern = `${url.origin}/*`;
-    const granted = await chrome.permissions.request({ origins: [pattern] });
+  const finish = async () => {
+    if (snap.optional) {
+      const response = await chrome.runtime.sendMessage({
+        type: "allow-origin",
+        pattern: snap.pattern,
+        tabId: snap.tab.id,
+      });
+      if (!response?.ok) {
+        fine.textContent = response?.error || "注入失败";
+        return;
+      }
+    }
+    const ok = await enableTab(snap.tab.id);
+    fine.textContent = ok ? "已在当前页面打开听译。" : "页面还没准备好。刷新后再点一次。";
+    if (ok) window.close();
+  };
+  if (!snap.needsRequest) {
+    finish();
+    return;
+  }
+  // Called in this click, before any await, so the browser still has the gesture.
+  chrome.permissions.request({ origins: [snap.pattern] }).then((granted) => {
     if (!granted) {
       fine.textContent = "没有允许这个网站，所以还不能配。";
+      prepared = null;
+      prepare();
       return;
     }
-    const response = await chrome.runtime.sendMessage({ type: "allow-origin", pattern, tabId: tab.id });
-    if (!response?.ok) {
-      fine.textContent = response?.error || "注入失败";
-      return;
-    }
-  }
-  const ok = await enableTab(tab.id);
-  fine.textContent = ok ? "已在当前页面打开听译。" : "页面还没准备好。刷新后再点一次。";
-  if (ok) window.close();
+    snap.needsRequest = false;
+    return finish();
+  }).catch(() => {
+    fine.textContent = "没有允许这个网站，所以还不能配。";
+  });
 });
 
 localButton.addEventListener("click", () => {

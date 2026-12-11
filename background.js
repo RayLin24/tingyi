@@ -128,10 +128,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: Date.now() - at > 1200 });
     return false;
   }
-  if (message?.type === "open-page" && typeof message.url === "string" && message.url.startsWith("local/")) {
-    chrome.tabs.create({ url: chrome.runtime.getURL(message.url) });
-    sendResponse({ ok: true });
-    return false;
+  if (message?.type === "open-notes" && typeof message.markdown === "string") {
+    chrome.storage.session.set({
+      tingyiNotes: { title: message.title || "听译笔记", markdown: message.markdown },
+    }).then(() => chrome.tabs.create({ url: chrome.runtime.getURL("local/notes.html") }))
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    return true;
   }
   if (message?.type === "allow-origin" && typeof message.pattern === "string") {
     chrome.storage.local.get(ALLOWED_KEY).then(async (stored) => {

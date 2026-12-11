@@ -392,7 +392,7 @@
       const copy = document.createElement("button");
       copy.type = "button";
       copy.className = "ty-do";
-      copy.textContent = "复制 Markdown";
+      copy.textContent = "下载 Markdown";
       copy.addEventListener("click", () => options.copyText?.(study.markdown));
       const word = document.createElement("button");
       word.type = "button";
