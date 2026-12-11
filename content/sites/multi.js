@@ -197,6 +197,7 @@
     for (const selector of selectors) {
       const node = document.querySelector(selector);
       if (!node || node.disabled || node.getAttribute("aria-disabled") === "true") continue;
+      node.dataset.tingyiAdvance = "ended";
       node.click();
       return;
     }

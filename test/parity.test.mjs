@@ -16,7 +16,7 @@ load("../lib/segment.js");
 const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
-const { protectLines, restore, translateLines } = globalThis.TingyiTranslate;
+const { protectLines, restore, translateLines, needsPublicPlayerSense } = globalThis.TingyiTranslate;
 const { buildStudy, toMarkdown, isChatter } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
@@ -90,6 +90,51 @@ const withContext = await translateLines(["It stores the model."], {
   },
 });
 assert(withContext[0] === "译:It stores the model.", JSON.stringify(withContext));
+
+assert(needsPublicPlayerSense("This is the Bilibili player.", "这是比利比利球员。"), "named player person sense");
+assert(needsPublicPlayerSense("This is the Coursera player.", "这是 Coursera 玩家。"), "coursera person sense");
+assert(!needsPublicPlayerSense("This is the X player.", "这是X播放器。"), "one-letter name already says media player");
+assert(!needsPublicPlayerSense("The player paused the video.", "播放器暂停了视频。"), "media reading stays");
+assert(!needsPublicPlayerSense("The basketball player is fast.", "篮球运动员很快。"), "sport collocation is not retouched");
+assert(!needsPublicPlayerSense("The game player reached the next level.", "游戏玩家达到了下一个层次。"), "game collocation is not retouched");
+
+const onDevice = {
+  "This is the Bilibili player.": "这是比利比利球员。",
+  "This is the Coursera player.": "这是 Coursera 玩家。",
+  "This is the Gumroad player.": "这是Gumroad玩家。",
+  "This is the X player.": "这是X播放器。",
+  "This is the Lakers player.": "这是湖人队的球员。",
+  "The player paused the video.": "播放器暂停了视频。",
+  "The game player reached the next level.": "游戏玩家达到了下一个层次。",
+};
+const publicSense = {
+  "This is the Bilibili player.": "这是Bilibili播放器。",
+  "This is the Coursera player.": "这是 Coursera 播放器。",
+  "This is the Gumroad player.": "这是Gumroad播放器。",
+  "This is the Lakers player.": "这是湖人队球员。",
+};
+const alone = [];
+const sensed = await translateLines(Object.keys(onDevice), {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  batchSize: 8,
+  translateText: async (text) => {
+    if (!text.includes("\n")) alone.push(text);
+    if (text.includes("\n")) return text.split("\n").map((line) => onDevice[line]).join("\n");
+    return publicSense[text] || onDevice[text];
+  },
+});
+assert(sensed[0] === "这是Bilibili播放器。", sensed[0]);
+assert(sensed[1] === "这是 Coursera 播放器。", sensed[1]);
+assert(sensed[2] === "这是Gumroad播放器。", sensed[2]);
+assert(sensed[3] === "这是X播放器。", sensed[3]);
+assert(sensed[4] === "这是湖人队球员。", sensed[4]);
+assert(sensed[5] === "播放器暂停了视频。", sensed[5]);
+assert(sensed[6] === "游戏玩家达到了下一个层次。", sensed[6]);
+assert(alone.includes("This is the Bilibili player.") && alone.includes("This is the Lakers player."), alone.join("|"));
+assert(!alone.includes("This is the X player.") && !alone.includes("The player paused the video."), alone.join("|"));
+assert(!alone.includes("The game player reached the next level."), alone.join("|"));
 
 let errors = 0;
 const failed = await translateLines(["Keep me"], {

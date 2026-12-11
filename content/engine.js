@@ -459,8 +459,14 @@
 
     async function translateText(text, sourceLang) {
       const local = await chromeTranslate(text, sourceLang);
-      if (local) return local;
-      return gtxTranslate(text, sourceLang);
+      const recheck = local && root.TingyiTranslate.needsPublicPlayerSense(text, local);
+      if (local && !recheck) return local;
+      try {
+        return await gtxTranslate(text, sourceLang);
+      } catch (error) {
+        if (local) return local;
+        throw error;
+      }
     }
 
     function memKey(text) {
