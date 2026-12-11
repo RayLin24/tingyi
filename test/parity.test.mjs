@@ -186,6 +186,11 @@ assert(study.ok && study.chapters.length >= 4, JSON.stringify(study.chapters?.ma
 const markdown = toMarkdown(study, "笔记");
 assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 240));
 assert(!markdown.includes("这是免费抽取式笔记") && !markdown.includes("第一点"), "no placeholder copy");
+const listed = globalThis.TingyiNotes.withTranslatedSummary(
+  "- The old bridge is the only way.\n\n- People cross every morning.",
+  ["旧桥是唯一的路。", "人们每天早上过桥。"],
+);
+assert(listed === "- 旧桥是唯一的路。\n\n- 人们每天早上过桥。", listed);
 
 const topics = [
   { start: 0, end: 20, text: "光合作用把阳光、水和二氧化碳变成植物能用的糖。" },

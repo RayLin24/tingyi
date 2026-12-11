@@ -104,6 +104,7 @@
       onChange: (patch) => apply(patch),
       onPreview: (patch) => preview(patch),
       loadStudy: () => currentStudy(),
+      onPlace: () => placeOverlays(),
       onSeek: (time) => seekTo(time),
       copyText: async (text) => {
         const ok = await copyText(text);
@@ -202,6 +203,7 @@
         panel.style.bottom = `${Math.max(8, rootBox.bottom - rect.top + 8)}px`;
       }
       keepSubtitleClear(sub, panel, videoBox, rootBox);
+      if (floating) keepSubtitleClear(sub, floating, videoBox, rootBox);
     }
 
     function keepSubtitleClear(subtitle, card, videoBox, rootBox) {
@@ -1050,7 +1052,19 @@
       ]);
       if (extra) {
         study.excerpt = study.overview;
-        study.overview = extra.replace(/^#+\s*/gm, "").trim().slice(0, 1200);
+        const target = state.settings?.targetLang || "zh-CN";
+        let summary = extra.replace(/^#+\s*/gm, "").trim().slice(0, 1200);
+        if (!root.TingyiLang.sameLanguage("en", target)) {
+          const bodies = summary.split("\n").map((line) => line.replace(/^- /, "").trim()).filter(Boolean);
+          const translated = await root.TingyiTranslate.translateLines(bodies, {
+            source: "en",
+            target,
+            glossary: state.settings?.glossary,
+            translateText: (text) => translateText(text, "en"),
+          });
+          summary = root.TingyiNotes.withTranslatedSummary(summary, translated);
+        }
+        study.overview = summary;
         study.method = "summarizer";
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";

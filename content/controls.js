@@ -337,6 +337,7 @@
         const reason = document.createElement("p");
         reason.textContent = study?.reason || "还不能生成";
         sheet.append(title, reason);
+        requestAnimationFrame(() => options.onPlace?.());
         return;
       }
       if (kind === "chapters") {
@@ -357,6 +358,7 @@
           button.addEventListener("click", () => options.onSeek?.(chapter.start));
           sheet.append(button);
         });
+        requestAnimationFrame(() => options.onPlace?.());
         return;
       }
       const title = document.createElement("h3");
@@ -383,6 +385,7 @@
       pdf.addEventListener("click", () => options.openPdf?.(study));
       bar.append(copy, word, pdf);
       sheet.append(title, bar, preview);
+      requestAnimationFrame(() => options.onPlace?.());
     }
 
     function openGlossary() {
