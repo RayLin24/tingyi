@@ -324,6 +324,26 @@
       floatSheet();
       const study = await options.loadStudy?.();
       sheet.hidden = false;
+      sheet.classList.toggle("ty-sheet-expand", kind === "notes");
+      if (kind === "notes") {
+        sheet.style.position = "fixed";
+        sheet.style.top = "12px";
+        sheet.style.right = "16px";
+        sheet.style.bottom = "auto";
+        sheet.style.left = "auto";
+        sheet.style.height = "auto";
+        sheet.style.maxHeight = "none";
+        sheet.style.overflow = "visible";
+      } else {
+        sheet.style.position = "";
+        sheet.style.top = "";
+        sheet.style.right = "";
+        sheet.style.bottom = "";
+        sheet.style.left = "";
+        sheet.style.height = "";
+        sheet.style.maxHeight = "";
+        sheet.style.overflow = "";
+      }
       sheet.replaceChildren();
       const back = document.createElement("button");
       back.type = "button";

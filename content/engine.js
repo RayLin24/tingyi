@@ -171,7 +171,7 @@
         toolsButton.style.top = `${videoBox.bottom - rootBox.top - 44}px`;
       }
       const floating = rootEl.querySelector(":scope > .ty-sheet-float");
-      if (floating && !floating.hidden) {
+      if (floating && !floating.hidden && !floating.classList.contains("ty-sheet-expand")) {
         floating.style.right = panel.style.right || "12px";
         floating.style.bottom = panel.style.bottom && panel.style.bottom !== "auto" ? panel.style.bottom : "64px";
         floating.style.top = "auto";
@@ -1063,6 +1063,21 @@
       return display;
     }
 
+    async function chapterPoints(sourceText, target) {
+      const raw = await polishTranscript([{ text: sourceText }]);
+      if (!raw) return [];
+      const bodies = raw.split("\n").map((line) => line.replace(/^[-*]\s*/, "").trim()).filter(Boolean).slice(0, 3);
+      if (!bodies.length) return [];
+      if (root.TingyiLang.sameLanguage("en", target)) return bodies;
+      const translated = await root.TingyiTranslate.translateLines(bodies, {
+        source: "en",
+        target,
+        glossary: state.settings?.glossary,
+        translateText: (text) => translateText(text, "en"),
+      });
+      return translated.map((line) => String(line || "").replace(/^[-*]\s*/, "").trim()).filter(Boolean);
+    }
+
     async function currentStudy() {
       const display = await textsForStudy(state.segments);
       const segments = state.segments.map((segment, index) => ({
@@ -1094,6 +1109,22 @@
         study.overview = summary;
         study.method = "summarizer";
       }
+      const target = state.settings?.targetLang || "zh-CN";
+      let rewritten = 0;
+      for (const chapter of study.chapters) {
+        const source = segments
+          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+          .map((segment) => segment.source)
+          .filter(Boolean)
+          .join(" ");
+        if (!source) continue;
+        const points = await chapterPoints(source, target);
+        if (!points.length) continue;
+        chapter.title = points[0].slice(0, 42);
+        chapter.bullets = points;
+        rewritten += 1;
+      }
+      if (rewritten) study.chapterMethod = "summarizer";
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
       return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
     }
