@@ -17,7 +17,7 @@ const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
 const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext } = globalThis.TingyiTranslate;
-const { buildStudy, toMarkdown, isChatter } = globalThis.TingyiNotes;
+const { buildStudy, toMarkdown, isChatter, stripMarkers, toDocx } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
 function assert(condition, message) {
@@ -259,5 +259,29 @@ const repaired = repair(heard);
 assert(repaired === "This is a spoken caption test. The train leaves at noon and the sky is clear.", repaired);
 assert(repair("The shop is closed for the night.") === "The shop is closed for the night.", "shop stays closed");
 assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
+
+assert(stripMarkers("这座桥是过河的唯一*途径。") === "这座桥是过河的唯一途径。", "mid asterisk");
+assert(stripMarkers("都会使用这座桥*。") === "都会使用这座桥。", "trailing asterisk");
+assert(stripMarkers("这座桥位于*河对岸。") === "这座桥位于河对岸。", "leading word asterisk");
+assert(stripMarkers("桥是唯一的*途径*。") === "桥是唯一的途径。", "paired asterisk");
+assert(stripMarkers("* \\* The old stone bridge is the only access.") === "The old stone bridge is the only access.", "summarizer bullet");
+assert(stripMarkers("GPU → 显卡") === "GPU → 显卡", "glossary stays");
+const dirty = {
+  ok: true,
+  method: "summarizer",
+  chapterMethod: "summarizer",
+  excerpt: "唯一*途径。",
+  overview: "都会使用这座桥*。",
+  terms: [{ source: "GPU", target: "显卡" }],
+  chapters: [{ start: 0, end: 40, title: "这座桥是过河的唯一*途径。", bullets: ["这座桥位于*河对岸。"] }],
+};
+const cleanMarkdown = toMarkdown(dirty, "笔记");
+assert(!cleanMarkdown.includes("*"), cleanMarkdown);
+const docx = toDocx(cleanMarkdown, "笔记");
+assert(docx[0] === 0x50 && docx[1] === 0x4b, "docx zip");
+const docxText = new TextDecoder().decode(docx);
+assert(docxText.includes("word/document.xml"), "docx part");
+const at = docxText.indexOf("唯一途径");
+assert(at > 0 && !docxText.slice(at - 6, at + 8).includes("*"), docxText.slice(Math.max(0, at - 12), at + 12));
 
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

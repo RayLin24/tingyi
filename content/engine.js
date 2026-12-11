@@ -112,8 +112,10 @@
         ui.setStatus(ok ? "已下载 Markdown" : "已下载 Markdown，复制失败", ok ? "info" : "error");
       },
       downloadWord: (study) => {
-        const html = root.TingyiNotes.toWordHtml(study.markdown, "听译笔记");
-        downloadBlob("tingyi-notes.doc", new Blob([html], { type: "application/msword" }));
+        const bytes = root.TingyiNotes.toDocx(study.markdown, "听译笔记");
+        downloadBlob("tingyi-notes.docx", new Blob([bytes], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }));
         ui.setStatus("已下载 Word", "info");
       },
       openPdf: (study) => {
@@ -122,6 +124,7 @@
           title: "听译笔记",
           markdown: study.markdown,
         });
+        ui.setStatus("已打开 PDF", "info");
       },
     });
 
@@ -1035,7 +1038,7 @@
         const summary = await summarizer.summarize(text);
         summarizer.destroy?.();
         if (typeof summary !== "string") return "";
-        return summary.replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*([^*\n]+)\*/g, "$1").replace(/^\* /gm, "- ").trim();
+        return root.TingyiNotes.stripMarkers(summary);
       } catch {
         return "";
       }
@@ -1070,7 +1073,7 @@
     async function chapterPoints(sourceText, target) {
       const raw = await polishTranscript([{ text: sourceText }]);
       if (!raw) return [];
-      const bodies = raw.split("\n").map((line) => line.replace(/^[-*]\s*/, "").trim()).filter(Boolean).slice(0, 3);
+      const bodies = root.TingyiNotes.stripMarkers(raw).split("\n").map((line) => line.replace(/^[-*]\s*/, "").trim()).filter(Boolean).slice(0, 3);
       if (!bodies.length) return [];
       if (root.TingyiLang.sameLanguage("en", target)) return bodies;
       const translated = await root.TingyiTranslate.translateLines(bodies, {
@@ -1079,7 +1082,7 @@
         glossary: state.settings?.glossary,
         translateText: (text) => translateText(text, "en"),
       });
-      return translated.map((line) => String(line || "").replace(/^[-*]\s*/, "").trim()).filter(Boolean);
+      return translated.map((line) => root.TingyiNotes.stripMarkers(line).replace(/^[-*]\s*/, "").trim()).filter(Boolean);
     }
 
     async function currentStudy() {
@@ -1107,7 +1110,7 @@
             glossary: state.settings?.glossary,
             translateText: (text) => translateText(text, "en"),
           });
-          summary = root.TingyiNotes.withTranslatedSummary(summary, translated);
+          summary = root.TingyiNotes.stripMarkers(root.TingyiNotes.withTranslatedSummary(summary, translated));
         }
         study.excerpt = summary;
         study.overview = summary;
