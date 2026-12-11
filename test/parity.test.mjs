@@ -16,7 +16,7 @@ load("../lib/segment.js");
 const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
-const { protectLines, restore, translateLines, needsPublicPlayerSense } = globalThis.TingyiTranslate;
+const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext } = globalThis.TingyiTranslate;
 const { buildStudy, toMarkdown, isChatter } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
@@ -90,6 +90,29 @@ const withContext = await translateLines(["It stores the model."], {
   },
 });
 assert(withContext[0] === "译:It stores the model.", JSON.stringify(withContext));
+
+const tail = fitContext(["alpha", "beta", "gamma", "delta"], "Go.", 16);
+assert(JSON.stringify(tail) === JSON.stringify(["gamma", "delta"]), JSON.stringify(tail));
+const many = Array.from({ length: 6 }, (_, index) => `Earlier line ${index}.`);
+const wide = fitContext(many, "Now.", 8000);
+assert(wide.length === 6 && wide[5] === "Earlier line 5.", JSON.stringify(wide));
+const seenContext = [];
+const withPlayer = await translateLines(["This is the Bilibili player."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: many.join("\n"),
+  translateText: async (text) => {
+    seenContext.push(text);
+    if (text.includes("\n")) {
+      return `${many.map((line) => `前文:${line}`).join("\n")}\n这是比利比利球员。`;
+    }
+    return "这是Bilibili播放器。";
+  },
+});
+assert(withPlayer[0] === "这是Bilibili播放器。", withPlayer[0]);
+assert(seenContext[0].split("\n").length === 7, seenContext[0]);
+assert(seenContext.includes("This is the Bilibili player."), seenContext.join(" || "));
 
 assert(needsPublicPlayerSense("This is the Bilibili player.", "这是比利比利球员。"), "named player person sense");
 assert(needsPublicPlayerSense("This is the Coursera player.", "这是 Coursera 玩家。"), "coursera person sense");

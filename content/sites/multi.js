@@ -108,9 +108,25 @@
   async function tracksFromVideo(video, settings) {
     const list = [...(video.textTracks || [])];
     list.forEach((track) => {
-      if (track.mode !== "hidden") track.mode = "hidden";
+      if (track.mode === "disabled") track.mode = "hidden";
     });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    const cuesReady = list.some((track) => track.cues?.length);
+    if (!cuesReady && list.length) {
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        const timer = setTimeout(done, 2500);
+        list.forEach((track) => {
+          track.addEventListener?.("cuechange", () => {
+            if (track.cues?.length) {
+              clearTimeout(timer);
+              done();
+            }
+          });
+        });
+      });
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
     if (found?.cues?.length) return found;
     const extra = video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [];

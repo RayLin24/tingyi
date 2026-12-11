@@ -457,14 +457,19 @@
       return value;
     }
 
+    function lineCount(text) {
+      return String(text || "").split("\n").length;
+    }
+
     async function translateText(text, sourceLang) {
       const local = await chromeTranslate(text, sourceLang);
+      const collapsed = lineCount(text) > 1 && lineCount(local) !== lineCount(text);
       const recheck = local && root.TingyiTranslate.needsPublicPlayerSense(text, local);
-      if (local && !recheck) return local;
+      if (local && !collapsed && !recheck) return local;
       try {
         return await gtxTranslate(text, sourceLang);
       } catch (error) {
-        if (local) return local;
+        if (local && !collapsed) return local;
         throw error;
       }
     }
@@ -488,7 +493,7 @@
       }
       const contextLines = [];
       if (indexes.length) {
-        for (let cursor = Math.max(0, indexes[0] - 2); cursor < indexes[0]; cursor += 1) {
+        for (let cursor = 0; cursor < indexes[0]; cursor += 1) {
           const text = String(state.segments[cursor]?.text || "").trim();
           if (text) contextLines.push(text);
         }
@@ -576,6 +581,7 @@
       state.playedRate = video.playbackRate || 1;
       state.finished = -1;
       notePlaying(buffer);
+      tracePlayback(source, buffer, segment.translated || segment.text, segment.text);
     }
 
     function notePlaying(buffer) {
@@ -588,6 +594,63 @@
       const dur = Number(buffer?.duration) || 0;
       const running = state.ctx?.state || "";
       setStatus(`Dubbing in sync · ${dur.toFixed(2)}s · peak ${peak.toFixed(2)} · ${running}`, "sync");
+    }
+
+    function publishDub(trace) {
+      state.lastDub = trace;
+      let node = document.querySelector(".ty-dub-trace");
+      if (!node) {
+        node = document.createElement("pre");
+        node.className = "ty-dub-trace";
+        document.body.append(node);
+      }
+      node.textContent = JSON.stringify(trace);
+      setStatus(`Dubbing graph · ${trace.bufferDuration.toFixed(2)}s · buffer ${trace.bufferPeak.toFixed(2)} · graph ${trace.graphPeak.toFixed(2)} · ${trace.graphFrames} frames · ${trace.context}`, "sync");
+    }
+
+    function tracePlayback(source, buffer, dubbed, recognized) {
+      const analyser = state.ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      const bins = new Float32Array(analyser.fftSize);
+      const frames = [];
+      let graphPeak = 0;
+      let closed = false;
+      const data = buffer?.getChannelData?.(0);
+      let bufferPeak = 0;
+      if (data?.length) {
+        const step = Math.max(1, Math.floor(data.length / 4000));
+        for (let index = 0; index < data.length; index += step) bufferPeak = Math.max(bufferPeak, Math.abs(data[index]));
+      }
+      const publish = () => publishDub({
+        recognized: String(recognized || ""),
+        dubbed: String(dubbed || ""),
+        bufferDuration: Number(buffer?.duration) || 0,
+        bufferPeak: Number(bufferPeak.toFixed(4)),
+        graphPeak: Number(graphPeak.toFixed(4)),
+        graphFrames: frames.length,
+        graphSamples: frames.slice(0, 24),
+        context: state.ctx?.state || "",
+      });
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(timer);
+        try { source.disconnect(analyser); } catch { /* already stopped */ }
+        publish();
+      };
+      publish();
+      const timer = setInterval(() => {
+        if (state.ctx?.state !== "running") return;
+        analyser.getFloatTimeDomainData(bins);
+        let peak = 0;
+        for (let index = 0; index < bins.length; index += 8) peak = Math.max(peak, Math.abs(bins[index]));
+        graphPeak = Math.max(graphPeak, peak);
+        frames.push(Number(peak.toFixed(4)));
+        if (frames.length === 4 || frames.length === 10 || frames.length >= 20) publish();
+        if (frames.length >= 20) finish();
+      }, 100);
+      source.addEventListener("ended", finish);
     }
 
     async function prepare(index, gen) {
@@ -683,14 +746,14 @@
           const translated = await translateWindow(state.segments.indexOf(segment));
           segment.translated = translated;
           showSub(segment);
-          await speakFollow(translated);
+          await speakFollow(translated, segment.text);
         }
       } finally {
         state.followBusy = false;
       }
     }
 
-    function speakFollow(text) {
+    function speakFollow(text, recognized) {
       const video = adapter.video?.();
       return new Promise((resolve) => {
         const finish = () => resolve();
@@ -717,6 +780,7 @@
           source.start();
           state.source = source;
           notePlaying(buffer);
+          tracePlayback(source, buffer, text, recognized || text);
         }).catch(() => {
           state.useSystemVoice = true;
           setStatus("在线语音不可用，改用系统语音", "error");
@@ -950,24 +1014,22 @@
     async function polishTranscript(segments) {
       const Summarizer = globalThis.Summarizer;
       if (!Summarizer || typeof Summarizer.availability !== "function") return "";
+      const options = {
+        type: "key-points",
+        format: "markdown",
+        length: "medium",
+        expectedInputLanguages: ["en"],
+        outputLanguage: "en",
+      };
       try {
-        const status = await Promise.race([
-          Summarizer.availability(),
-          wait(700).then(() => "timeout"),
-        ]);
-        if (status !== "available") return "";
-        const summarizer = await Summarizer.create({
-          type: "key-points",
-          format: "markdown",
-          length: "medium",
-          sharedContext: "这是课程或演讲字幕，整理成学习要点",
-        });
-        const text = segments.map((segment) => segment.text).join("\n").slice(0, 8000);
-        const summary = await Promise.race([
-          summarizer.summarize(text),
-          wait(8000).then(() => ""),
-        ]);
-        return typeof summary === "string" ? summary.trim() : "";
+        const status = await Summarizer.availability(options);
+        if (status !== "available" && status !== "downloadable") return "";
+        const summarizer = await Summarizer.create(options);
+        const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
+        const summary = await summarizer.summarize(text);
+        summarizer.destroy?.();
+        if (typeof summary !== "string") return "";
+        return summary.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\* /gm, "- ").trim();
       } catch {
         return "";
       }
@@ -978,15 +1040,17 @@
         start: segment.start,
         end: segment.end,
         text: segment.translated || segment.text,
+        source: segment.text,
       }));
       const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);
       if (!study.ok) return study;
       const extra = await Promise.race([
-        polishTranscript(segments),
-        wait(2500).then(() => ""),
+        polishTranscript(segments.map((segment) => ({ text: segment.source }))),
+        wait(60000).then(() => ""),
       ]);
       if (extra) {
-        study.overview = extra.replace(/^#+\s*/gm, "").trim().slice(0, 500);
+        study.excerpt = study.overview;
+        study.overview = extra.replace(/^#+\s*/gm, "").trim().slice(0, 1200);
         study.method = "summarizer";
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
