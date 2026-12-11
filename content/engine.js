@@ -1037,11 +1037,38 @@
       }
     }
 
+    async function textsForStudy(segments) {
+      const target = state.settings?.targetLang || "zh-CN";
+      const source = state.sourceLang || state.settings?.sourceLang || "en";
+      const from = source === "auto" ? "en" : source;
+      const display = segments.map((segment) => segment.translated || segment.text);
+      if (state.skipTranslation || root.TingyiLang.sameLanguage(from, target)) return display;
+      const pending = [];
+      display.forEach((text, index) => {
+        const sourceText = String(segments[index].text || "");
+        if (!segments[index].translated || segments[index].translated === sourceText) pending.push(index);
+      });
+      if (!pending.length) return display;
+      const translated = await root.TingyiTranslate.translateLines(pending.map((index) => segments[index].text), {
+        source: from,
+        target,
+        glossary: state.settings?.glossary,
+        translateText: (text) => translateText(text, from),
+      });
+      pending.forEach((index, offset) => {
+        const value = String(translated[offset] || "").trim() || segments[index].text;
+        segments[index].translated = value;
+        display[index] = value;
+      });
+      return display;
+    }
+
     async function currentStudy() {
-      const segments = state.segments.map((segment) => ({
+      const display = await textsForStudy(state.segments);
+      const segments = state.segments.map((segment, index) => ({
         start: segment.start,
         end: segment.end,
-        text: segment.translated || segment.text,
+        text: display[index],
         source: segment.text,
       }));
       const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);
