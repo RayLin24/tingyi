@@ -217,7 +217,10 @@
 
     function reflect() {
       if (!state.settings) return;
-      button.dataset.on = String(Boolean(state.settings.enabled));
+      const dubbing = Boolean(state.settings.enabled);
+      button.dataset.on = String(dubbing);
+      button.title = dubbing ? "听译 配音开 (Shift+D)" : "听译 配音关 (Shift+D)";
+      button.setAttribute("aria-pressed", String(dubbing));
       ui.update(state.settings);
       placeOverlays();
       paintBadge();
@@ -454,6 +457,7 @@
       for (let cursor = Math.max(0, index - 2); cursor < Math.min(state.segments.length, index + 3); cursor += 1) {
         if (!state.memory.has(memKey(state.segments[cursor].text))) indexes.push(cursor);
       }
+      const previous = indexes.length && indexes[0] > 0 ? state.segments[indexes[0] - 1] : null;
       let failed = false;
       const translated = await root.TingyiTranslate.translateLines(indexes.map((cursor) => state.segments[cursor].text), {
         source: state.sourceLang || "auto",
@@ -461,6 +465,7 @@
         glossary: state.settings.glossary,
         cache: state.memory,
         batchSize: 5,
+        contextBefore: previous ? previous.text : "",
         translateText: (text) => translateText(text, state.sourceLang),
         onError: () => { failed = true; },
       });

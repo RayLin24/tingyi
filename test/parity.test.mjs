@@ -76,6 +76,19 @@ const translated = await translateLines(["Hello GPU.", "Second line."], {
 assert(translated[0] === "译:Hello 显卡.", JSON.stringify(translated));
 assert(translated[1] === "译:Second line.", translated[1]);
 
+const withContext = await translateLines(["It stores the model."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: "The GPU is fast.",
+  translateText: async (text) => {
+    const lines = text.split("\n");
+    if (lines[0] !== "The GPU is fast." || lines[1] !== "It stores the model.") throw new Error(text);
+    return lines.map((line) => `译:${line}`).join("\n");
+  },
+});
+assert(withContext[0] === "译:It stores the model.", JSON.stringify(withContext));
+
 let errors = 0;
 const failed = await translateLines(["Keep me"], {
   source: "en",

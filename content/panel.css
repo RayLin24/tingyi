@@ -464,7 +464,7 @@
   padding: 0;
   border: 0;
   cursor: pointer;
-  color: #1a9d55;
+  color: #9aa3ad;
   background: transparent;
 }
 
@@ -484,6 +484,8 @@
 
 .ty-btn[data-on="true"],
 .ty-btn-float[data-on="true"] { color: #13c46a; }
+.ty-btn[data-on="false"],
+.ty-btn-float[data-on="false"] { color: #9aa3ad; }
 
 .ty-btn-float {
   position: absolute;

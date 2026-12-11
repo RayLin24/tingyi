@@ -28,15 +28,19 @@ async function registerPattern(pattern) {
   const id = scriptId(pattern);
   const existing = await chrome.scripting.getRegisteredContentScripts();
   if (existing.some((script) => script.id === id)) return;
-  await chrome.scripting.registerContentScripts([{
-    id,
-    matches: [pattern],
-    js: GENERIC_FILES,
-    css: ["content/panel.css"],
-    runAt: "document_idle",
-    allFrames: true,
-    persistAcrossSessions: true,
-  }]);
+  try {
+    await chrome.scripting.registerContentScripts([{
+      id,
+      matches: [pattern],
+      js: GENERIC_FILES,
+      css: ["content/panel.css"],
+      runAt: "document_idle",
+      allFrames: true,
+      persistAcrossSessions: true,
+    }]);
+  } catch (error) {
+    if (!String(error?.message || error).toLowerCase().includes("duplicate")) throw error;
+  }
 }
 
 async function restoreAllowed() {
