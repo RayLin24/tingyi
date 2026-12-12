@@ -203,6 +203,12 @@
       const above = rect.top - rootBox.top;
       panel.style.right = `${Math.max(8, rootBox.right - rect.right)}px`;
       panel.style.left = "auto";
+      const placed = panel.getBoundingClientRect();
+      if (placed.left < 8) {
+        const shift = 8 - placed.left;
+        const right = Number.parseFloat(panel.style.right) || 8;
+        panel.style.right = `${Math.max(8, right - shift)}px`;
+      }
       if (above < panelHeight + 12) {
         panel.style.top = "8px";
         panel.style.bottom = "auto";
@@ -445,8 +451,14 @@
         wait(2500).then(() => null),
       ]);
       if (!translator) return null;
+      // A long context request on the on-device model can sit forever, and the
+      // subtitle stays on "…" until it returns. Long text goes to the public endpoint.
+      if (String(text || "").length > 700) return null;
       try {
-        return await translator.translate(text);
+        return await Promise.race([
+          translator.translate(text),
+          wait(4000).then(() => null),
+        ]);
       } catch {
         return null;
       }
@@ -457,7 +469,7 @@
       const target = root.TingyiLang.gtxCode(state.settings.targetLang);
       const url = "https://translate.googleapis.com/translate_a/single?client=gtx"
         + `&sl=${encodeURIComponent(source)}&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(text)}`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error("翻译失败");
       const payload = await response.json();
       const value = (payload[0] || []).map((part) => part[0]).join("");
