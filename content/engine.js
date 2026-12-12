@@ -596,13 +596,13 @@
         state.source = null;
         state.finished = index;
       };
+      tracePlayback(source, buffer, segment.translated || segment.text, segment.text, segment.raw || segment.text);
       source.start(state.ctx.currentTime + 0.02, audioOffset);
       state.source = source;
       state.playing = index;
       state.playedRate = video.playbackRate || 1;
       state.finished = -1;
       notePlaying(buffer);
-      tracePlayback(source, buffer, segment.translated || segment.text, segment.text, segment.raw || segment.text);
     }
 
     function notePlaying(buffer) {
@@ -624,6 +624,11 @@
         budget: info?.budget || 0,
         carriedLines: info?.carriedLines || 0,
         packedLines: info?.packedLines || 0,
+        returned: Boolean(info?.returned),
+        ok: Boolean(info?.ok),
+        resultChars: Number(info?.resultChars) || 0,
+        preview: String(info?.preview || ""),
+        error: String(info?.error || ""),
         sent,
       };
       let node = document.querySelector(".ty-context-trace");
@@ -817,10 +822,10 @@
             finish();
           };
           stopAudio();
+          tracePlayback(source, buffer, text, recognized || text, raw || recognized || text);
           source.start();
           state.source = source;
           notePlaying(buffer);
-          tracePlayback(source, buffer, text, recognized || text, raw || recognized || text);
         }).catch(() => {
           state.useSystemVoice = true;
           setStatus("在线语音不可用，改用系统语音", "error");
@@ -894,6 +899,9 @@
       state.mode = "idle";
       state.gen += 1;
       state.useSystemVoice = false;
+      state.lastDub = null;
+      const trace = document.querySelector(".ty-dub-trace");
+      if (trace) trace.textContent = "";
     }
 
     async function loadVideo(key) {
@@ -911,6 +919,7 @@
       if (gen !== state.gen) return;
       if (loaded?.cues?.length) {
         state.segments = root.TingyiSegment.segmentCues(loaded.cues);
+        document.documentElement.dataset.tingyiSegments = String(state.segments.length);
         state.sourceLang = loaded.sourceLang || "";
         state.skipTranslation = Boolean(loaded.skipTranslation);
         state.mode = "captions";
@@ -1079,32 +1088,6 @@
       }
     }
 
-    async function textsForStudy(segments) {
-      const target = state.settings?.targetLang || "zh-CN";
-      const source = state.sourceLang || state.settings?.sourceLang || "en";
-      const from = source === "auto" ? "en" : source;
-      const display = segments.map((segment) => segment.translated || segment.text);
-      if (state.skipTranslation || root.TingyiLang.sameLanguage(from, target)) return display;
-      const pending = [];
-      display.forEach((text, index) => {
-        const sourceText = String(segments[index].text || "");
-        if (!segments[index].translated || segments[index].translated === sourceText) pending.push(index);
-      });
-      if (!pending.length) return display;
-      const translated = await root.TingyiTranslate.translateLines(pending.map((index) => segments[index].text), {
-        source: from,
-        target,
-        glossary: state.settings?.glossary,
-        translateText: (text) => translateText(text, from),
-      });
-      pending.forEach((index, offset) => {
-        const value = String(translated[offset] || "").trim() || segments[index].text;
-        segments[index].translated = value;
-        display[index] = value;
-      });
-      return display;
-    }
-
     async function chapterPoints(sourceText, target) {
       const raw = await polishTranscript([{ text: sourceText }]);
       if (!raw) return [];
@@ -1121,11 +1104,12 @@
     }
 
     async function currentStudy() {
-      const display = await textsForStudy(state.segments);
-      const segments = state.segments.map((segment, index) => ({
+      // Chapter buttons have to appear before a full-video translation returns.
+      // Lines already dubbed use that wording. The rest stay on the caption text.
+      const segments = state.segments.map((segment) => ({
         start: segment.start,
         end: segment.end,
-        text: display[index],
+        text: segment.translated || segment.text,
         source: segment.text,
       }));
       const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);

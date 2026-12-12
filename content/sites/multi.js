@@ -110,6 +110,8 @@
     list.forEach((track) => {
       if (track.mode === "disabled") track.mode = "hidden";
     });
+    const fromFile = await cuesFromTrackElements(video, settings);
+    if (fromFile?.cues?.length) return fromFile;
     const cuesReady = list.some((track) => track.cues?.length);
     if (!cuesReady && list.length) {
       await new Promise((resolve) => {
@@ -129,6 +131,10 @@
     }
     const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
     if (found?.cues?.length) return found;
+    return null;
+  }
+
+  async function cuesFromTrackElements(video, settings) {
     const extra = video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [];
     const elements = [...video.querySelectorAll("track"), ...extra];
     for (const element of elements) {
