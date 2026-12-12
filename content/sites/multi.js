@@ -163,6 +163,7 @@
     if (!bvid) return null;
     const viewResponse = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
       credentials: "include",
+      signal: AbortSignal.timeout(4000),
     });
     const view = await viewResponse.json();
     if (view?.code === -101 || view?.code === -404) {
@@ -176,6 +177,7 @@
     if (!useCid) return null;
     const playerResponse = await fetch(`https://api.bilibili.com/x/player/v2?cid=${useCid}&bvid=${bvid}&aid=${aid}`, {
       credentials: "include",
+      signal: AbortSignal.timeout(4000),
     });
     const player = await playerResponse.json();
     const subs = player?.data?.subtitle?.subtitles || [];

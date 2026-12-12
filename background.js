@@ -88,6 +88,10 @@ chrome.runtime.onInstalled.addListener(() => {
 restoreAllowed();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "asr-ping") {
+    sendResponse({ ok: true });
+    return false;
+  }
   if (message?.type === "asr-transcribe") {
     ensureOffscreen()
       .then(async () => {

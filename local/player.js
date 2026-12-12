@@ -32,7 +32,7 @@ TingyiEngine.start({
     return {
       cues,
       sourceLang,
-      skipTranslation: !sourceLang || TingyiLang.sameLanguage(sourceLang, settings.targetLang),
+      skipTranslation: Boolean(sourceLang) && TingyiLang.sameLanguage(sourceLang, settings.targetLang),
     };
   },
 });
