@@ -1443,6 +1443,17 @@ assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecture
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer names the students in the morning.", 12000).some((plan) => plan.omittedAttach), "names the students stays");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside short naming");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside short naming");
+const whichWhy = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Which is why the lecturer stops.", 12000).find((plan) => plan.omittedAttach);
+assert(whichWhy && whichWhy.text === "The lecturer names the vessel Mira, which is why the lecturer stops.", whichWhy && whichWhy.text);
+for (const line of ["Which is why the weather is cold.", "Which is why the crew waits.", "Which surprised the crew.", "That is why the lecturer stops.", "That point is important.", "The lecturer continues."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /which is why the lecturer stops/i.test(plan.text)), line);
+}
+const whichAndLate = shortNaming.slice();
+whichAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(whichAndLate, "Which is why the lecturer stops.", 12000).some((plan) => plan.omittedAttach && /which is why/i.test(plan.text)), "two lecturer clauses stay");
+const whichLateOnly = shortNaming.slice();
+whichLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(whichLateOnly, "Which is why the lecturer stops.", 12000).some((plan) => plan.omittedAttach), "late is not the which antecedent");
 const becauseNaming = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stops because of it.", 12000).find((plan) => plan.omittedAttach);
 assert(becauseNaming && becauseNaming.text === "The lecturer stops because the lecturer names the vessel Mira.", becauseNaming && becauseNaming.text);
 const becauseFront = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Because of it, the lecturer stops.", 12000).find((plan) => plan.omittedAttach);
