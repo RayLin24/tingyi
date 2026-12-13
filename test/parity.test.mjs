@@ -563,6 +563,22 @@ const riverFinal = await globalThis.TingyiTranslate.translateLines(["The river i
   translateText: async (text) => (text === "The river is wide." ? "ORIGINAL" : "REWRITTEN"),
 });
 assert(riverFinal[0] === "ORIGINAL", riverFinal[0]);
+for (const [bridge, line] of [
+  ["The vessel returns from the market.", "The market is closed."],
+  ["The vessel belongs to the lecture.", "The lecture continues slowly."],
+  ["The vessel crosses across the river.", "The river is wide."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[41] = bridge;
+  assert(!globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).some((plan) => plan.omittedAttach), line);
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: lines.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
+}
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
