@@ -479,7 +479,7 @@ for (const [line, expected] of [
   assert(attach && attach.text === expected && attach.name === "Mira" && attach.nameSource === "omitted-original", attach && attach.text);
   assert(plans.some((plan) => (plan.omittedIndexes || []).includes(40)), "naming sentence is omitted");
 }
-for (const line of ["The weather is cold.", "Please open the door.", "The lecturer continues.", "The sky is clear.", "They remembered the story.", "The audience waits outside.", "The crew waits for the boat."]) {
+for (const line of ["The weather is cold.", "Please open the door.", "The lecturer continues.", "The sky is clear.", "They remembered the story.", "The audience waits outside.", "The crew waits for the boat.", "The boat waited.", "I wait.", "Please wait.", "Nobody waits.", "We remember the example.", "The students still remember the example."]) {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 }
 async function productSailFinal(lines) {
@@ -1256,9 +1256,10 @@ for (const [fact, line] of [
   lines[45] = `${fact} ${longPad}`;
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
   const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。!?？！]\s*$/, "").trim();
-  const holdsNaming = (/\b(?:waits?|waited)$/i.test(stem) || /\bremembers?\s+the\s+example$/i.test(stem))
-    && !/^(?:that|this|it|as)\b/i.test(stem);
+  const stem = line.replace(/[.。!?？！]\s*$/, "").replace(/^(?:later|then|soon|now)\s+/i, "").trim();
+  const holdsNaming = (/\bwaits?$/i.test(stem) || /\bremembers?\s+the\s+example$/i.test(stem))
+    && !/^(?:that|this|it|as|please|i|we|you|they|he|she|nobody|no one|none|nothing)\b/i.test(stem)
+    && !/\b(?:still|just|already|always|never|often|also|even)\b/i.test(stem);
   if (holdsNaming) {
     assert(attach && attach.text.includes("the lecturer names the vessel Mira") && !attach.text.toLowerCase().includes(fact.replace(/[.。]\s*$/, "").toLowerCase()), fact);
   } else {
