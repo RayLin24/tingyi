@@ -470,10 +470,30 @@ for (const line of [
   assert(!globalThis.TingyiTranslate.planContextRequests(namingOnly, line, 12000).some((plan) => plan.omittedAttach), line);
 }
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That point is important.", namingOnly).text === "That point is important.", "point stays beside naming");
-const remarkInside = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The point of that remark is clear.", 12000).find((plan) => plan.omittedAttach);
-assert(remarkInside && remarkInside.text === "The point of the remark that the lecturer names the vessel Mira is clear." && remarkInside.name === "Mira", remarkInside && remarkInside.text);
-for (const line of ["The weather is cold.", "Please open the door.", "The lecturer continues.", "The sky is clear.", "The market is closed.", "The problem is serious.", "The topic is difficult.", "Students remember the example.", "The crew waits.", "Everyone waits.", "That point is important."]) {
-  assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
+for (const line of [
+  "The weather is cold.",
+  "Please open the door.",
+  "The lecturer continues.",
+  "The sky is clear.",
+  "The market is closed.",
+  "The problem is serious.",
+  "The topic is difficult.",
+  "Students remember the example.",
+  "The crew waits.",
+  "Everyone waits.",
+  "That point is important.",
+  "The point of that remark is clear.",
+  "I wrote that word down.",
+  "The meaning of that name is unclear.",
+  "Please ignore that note.",
+  "I lost that quote.",
+  "They changed that title.",
+  "Look at that label.",
+  "I forgot that term.",
+]) {
+  const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
+  assert(!plans.some((plan) => plan.omittedAttach || plan.englishRewritten), line);
+  assert(globalThis.TingyiTranslate.resolveFromOmitted(line, packedPrevious.map((text, index) => ({ index, text }))).text === line, line);
 }
 for (const line of [
   "Students remember the example.",
