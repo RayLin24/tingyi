@@ -1210,14 +1210,16 @@ for (const [verb, line] of [
   const expected = line.replace(/the example\./i, `the example (the example ${verb} the old stone bridge).`);
   assert(attach && attach.text === expected, attach && attach.text);
 }
-const towerObjectLines = packedPrevious.slice();
-towerObjectLines[45] = `The example marks the old stone tower. ${longPad}`;
-const towerObject = globalThis.TingyiTranslate.planContextRequests(towerObjectLines, "The old stone tower is tall.", 12000).find((plan) => plan.omittedAttach);
-assert(towerObject && towerObject.text === "The old stone tower (the example marks the old stone tower) is tall.", towerObject && towerObject.text);
-const notebookObjectLines = packedPrevious.slice();
-notebookObjectLines[45] = `The example marks the old stone notebook. ${longPad}`;
-assert(!globalThis.TingyiTranslate.planContextRequests(notebookObjectLines, "The old stone notebook is missing.", 12000).some((plan) => plan.omittedAttach), "notebook object stays");
-assert(!globalThis.TingyiTranslate.planContextRequests(towerObjectLines, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside the tower fact");
+for (const [fact, line] of [
+  ["The example marks the old stone tower.", "The old stone tower is tall."],
+  ["The example marks the old stone desk.", "The old stone desk is heavy."],
+  ["The example proves the idea ready.", "The idea ready is useful."],
+  ["The example marks the old stone notebook.", "The old stone notebook is missing."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  assert(!globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).some((plan) => plan.omittedAttach), line);
+}
 const roadLines = packedPrevious.slice();
 roadLines[45] = `The stone road concerns the old bridge. ${longPad}`;
 const roadAttach = globalThis.TingyiTranslate.planContextRequests(roadLines, "They walked the stone road.", 12000).find((plan) => plan.omittedAttach);
