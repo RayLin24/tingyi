@@ -897,6 +897,8 @@ for (const fact of [
   "The example means rain.",
   "The example describes a bridge.",
   ...["showed", "described", "meant", "explained"].map((verb) => `The example ${verb} the old stone bridge.`),
+  ...["denotes", "indicates", "signifies", "defines", "depicts", "expresses", "relates to"].map((verb) => `The example ${verb} the old stone bridge.`),
+  "The example is defined as the old stone bridge.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
