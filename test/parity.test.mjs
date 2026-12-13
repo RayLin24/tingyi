@@ -753,6 +753,10 @@ for (const [fact, expected] of [
   ["The meeting room keeps a tall window.", "The window (the meeting room keeps a tall window) is open."],
   ["The house has a free window.", "The window (the house has a free window) is open."],
   ["The classroom has a free window.", "The window (the classroom has a free window) is open."],
+  ["The lecture hall has a free window.", "The window (the lecture hall has a free window) is open."],
+  ["The library has a short window.", "The window (the library has a short window) is open."],
+  ["The apartment has a free window.", "The window (the apartment has a free window) is open."],
+  ["There is a short window.", "The window (there is a short window) is open."],
   ["There is a tall window facing the street.", "The window (there is a tall window facing the street) is open."],
   ["There is a tall window that faces the street.", "The window (there is a tall window that faces the street) is open."],
 ]) {
