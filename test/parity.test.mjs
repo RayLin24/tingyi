@@ -490,6 +490,24 @@ const rainBesideSail = await globalThis.TingyiTranslate.translateLines(["It rain
   translateText: async (text) => (text === "It rained all night." ? "下了整整一夜的雨。" : "讲师将其命名为“米拉”的船只整夜都在下雨。"),
 });
 assert(rainBesideSail[0] === "下了整整一夜的雨。", rainBesideSail[0]);
+const vesselFinal = await globalThis.TingyiTranslate.translateLines(["The vessel is ready."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: packedPrevious.join("\n"),
+  translateText: async (text) => (
+    text.includes("The vessel that") && text.includes("names the vessel") && text.includes("is ready")
+      ? "讲师命名为米拉的船已经准备好了。"
+      : "船已经准备好了。"
+  ),
+});
+assert(vesselFinal[0] === "讲师命名为米拉的船已经准备好了。", vesselFinal[0]);
+const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is clear."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: packedPrevious.join("\n"),
+  translateText: async (text) => (text === "The sky is clear." ? "天空是晴朗的。" : "讲师命名了船。"),
+});
+assert(skyFinal[0] === "天空是晴朗的。", skyFinal[0]);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
@@ -574,6 +592,10 @@ const headOrdinary = globalThis.TingyiTranslate.recurringTerms([
   "The data is ready.",
 ]);
 assert(!headOrdinary.includes("idea") && !headOrdinary.includes("area") && !headOrdinary.includes("data"), headOrdinary.join(",") || "none");
+for (const word of ["adam", "rope", "lora", "node"]) {
+  const found = globalThis.TingyiTranslate.recurringTerms([`The ${word} is fast.`, `The ${word} waits.`]);
+  assert(found.includes(word) && !found.includes("idea"), `${word}: ${found.join(",")}`);
+}
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
 const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
