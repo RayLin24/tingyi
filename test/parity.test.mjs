@@ -406,6 +406,19 @@ const otherName = globalThis.TingyiTranslate.resolveFromOmitted("That remark is 
   { index: 3, text: "The guide names the river Lumen." },
 ]);
 assert(otherName.text === "Lumen is the point of this line." && otherName.index === 3, JSON.stringify(otherName));
+const definingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That road is long.", definingOnly).text === "That road is long.", "leave road");
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That lecture is long.", definingOnly).text === "That lecture is long.", "leave lecture");
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That river is long.", [
+  { index: 3, text: "The guide names the river Lumen." },
+]).text === "Lumen is long.", "named head still resolves");
+const repeatedRemark = [
+  { index: 3, text: "The guide names the river Lumen." },
+  { index: 4, text: "Another remark follows the first remark." },
+];
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That remark is the point of this line.", repeatedRemark).text === "That remark is the point of this line.", "leave a repeated remark");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That road is long.", 12000).some((plan) => plan.omittedResolve), "road does not open a resolve request");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That lecture is long.", 12000).some((plan) => plan.omittedResolve), "lecture does not open a resolve request");
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
