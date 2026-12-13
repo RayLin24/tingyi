@@ -870,7 +870,24 @@ const plainExample = await globalThis.TingyiTranslate.translateLines(["Students 
   translateText: async (text) => (text === "Students remember the example." ? "ORIGINAL" : "REWRITTEN"),
 });
 assert(plainExample[0] === "ORIGINAL", plainExample[0]);
+for (const fact of [
+  "The old example concerns the stone bridge.",
+  "The famous example concerns the stone bridge.",
+  "The example concerned the old stone bridge.",
+  "The example refers to the old stone bridge.",
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, "Students remember the example.", 12000).find((plan) => plan.omittedAttach);
+  const expected = `Students remember the example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}).`;
+  assert(attach && attach.text === expected, attach && attach.text);
+}
+const roadLines = packedPrevious.slice();
+roadLines[45] = `The stone road concerns the old bridge. ${longPad}`;
+const roadAttach = globalThis.TingyiTranslate.planContextRequests(roadLines, "They walked the stone road.", 12000).find((plan) => plan.omittedAttach);
+assert(roadAttach && roadAttach.text === "They walked the stone road (the stone road concerns the old bridge).", roadAttach && roadAttach.text);
 for (const [fact, line] of [
+  ["The example is blue.", "Students remember the example."],
   ["The example was printed on the last page of the notebook.", "Students remember the example."],
   ["The crew ate lunch beside the canal.", "The crew waits."],
   ["The stone road was repaired in spring.", "They walked the stone road."],
