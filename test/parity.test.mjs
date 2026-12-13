@@ -1443,6 +1443,17 @@ assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecture
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer names the students in the morning.", 12000).some((plan) => plan.omittedAttach), "names the students stays");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside short naming");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside short naming");
+const askedLecturer = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Students asked the lecturer.", 12000).find((plan) => plan.omittedAttach);
+assert(askedLecturer && askedLecturer.text === "Students asked the lecturer (The lecturer names the vessel Mira).", askedLecturer && askedLecturer.text);
+for (const line of ["The lecturer continues.", "Yesterday the lecturer stopped.", "That is why the lecturer stops.", "This is why the lecturer stops.", "And which is why the lecturer stops.", "Which means the lecturer stops.", "What the lecturer names is ready.", "I know what the lecturer names.", "That point is important.", "The weather is cold.", "Students remember the example.", "The crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /asked the lecturer|the lecturer \(The lecturer/.test(plan.text)), line);
+}
+const askedAndLate = shortNaming.slice();
+askedAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(askedAndLate, "Students asked the lecturer.", 12000).some((plan) => plan.omittedAttach), "naming plus late does not mark the lecturer");
+const askedLateOnly = shortNaming.slice();
+askedLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(askedLateOnly, "Students asked the lecturer.", 12000).some((plan) => plan.omittedAttach), "late does not mark the lecturer");
 const whichWhy = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Which is why the lecturer stops.", 12000).find((plan) => plan.omittedAttach);
 assert(whichWhy && whichWhy.text === "The lecturer names the vessel Mira, which is why the lecturer stops.", whichWhy && whichWhy.text);
 for (const line of ["Which is why the weather is cold.", "Which is why the crew waits.", "Which surprised the crew.", "That is why the lecturer stops.", "That point is important.", "The lecturer continues."]) {
