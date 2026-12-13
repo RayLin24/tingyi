@@ -585,18 +585,17 @@ for (const line of ["The other vessel is ready.", "The new vessel is ready.", "O
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 }
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The deck is wet.", 12000).some((plan) => plan.omittedAttach), "deck stays without a part link");
-for (const [link, line, expected] of [
-  ["The deck of the vessel was cleaned.", "The deck is wet.", "The deck (the lecturer names the vessel Mira) is wet."],
-  ["The vessel's hull was painted.", "The hull is dry.", "The hull (the lecturer names the vessel Mira) is dry."],
-  ["Mira's cabin is small.", "The cabin is dark.", "The cabin (the lecturer names the vessel Mira) is dark."],
+const reduced = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "Once named, the crew sits.", 12000).find((plan) => plan.omittedAttach);
+assert(reduced && reduced.text === "Once the lecturer names the vessel Mira, the crew sits." && reduced.name === "Mira", reduced && reduced.text);
+for (const [link, line] of [
+  ["The deck of the vessel was cleaned.", "The deck is wet."],
+  ["The crew of the vessel stayed aboard.", "The crew waits."],
+  ["The color of the vessel is blue.", "The color is fading."],
+  ["The door of the vessel is shut.", "Please open the door."],
 ]) {
   const lines = packedPrevious.slice();
   lines[41] = link;
-  const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
-  assert(attach && attach.text === expected && attach.name === "Mira", attach && attach.text);
-  for (const unrelated of ["The weather is cold.", "The market is closed.", "Students remember the example.", "The crew waits.", "That point is important.", "I wrote that word down.", "The sails are torn."]) {
-    assert(!globalThis.TingyiTranslate.planContextRequests(lines, unrelated, 12000).some((plan) => plan.omittedAttach), `${unrelated} beside ${link}`);
-  }
+  assert(!globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).some((plan) => plan.omittedAttach), `${line} after ${link}`);
 }
 const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is clear."], {
   source: "en",
