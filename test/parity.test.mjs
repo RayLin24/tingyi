@@ -915,6 +915,13 @@ for (const fact of [
   "The example symbolizes old stone bridges.",
   "The example symbolizes the bridge.",
   ...["embodies", "epitomizes", "exemplifies", "encapsulates", "typifies", "personifies", "signposts", "heralds", "betokens", "foreshadows", "presages", "connotes", "evokes", "matches", "parallels", "mirrors", "echoes", "reflects", "captures", "signals", "labels"].map((verb) => `The example ${verb} the old stone bridge.`),
+  ...["summarizes", "outlines", "demonstrates", "reveals", "highlights", "emphasizes", "underscores", "proves", "confirms", "establishes", "articulates", "communicates", "manifests", "allegorizes", "marks"].map((verb) => `The example ${verb} the old stone bridge.`),
+  "The example points to the old stone bridge.",
+  "The example points toward the old stone bridge.",
+  "The example serves as the old stone bridge.",
+  "The example counts as the old stone bridge.",
+  "The example amounts to the old stone bridge.",
+  "The example refers back to the old stone bridge.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
