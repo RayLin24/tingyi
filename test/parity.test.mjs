@@ -910,11 +910,27 @@ for (const fact of [
   "The example symbolized the old stone bridge.",
   "The example is known as the old stone bridge.",
   "The example was known as the old stone bridge.",
+  "The example symbolizes an old stone bridge.",
+  "The example implies an old stone bridge.",
+  "The example symbolizes old stone bridges.",
+  "The example symbolizes the bridge.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
   const attach = globalThis.TingyiTranslate.planContextRequests(lines, "Students remember the example.", 12000).find((plan) => plan.omittedAttach);
   const expected = `Students remember the example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}).`;
+  assert(attach && attach.text === expected, attach && attach.text);
+}
+for (const [verb, line] of [
+  ["symbolizes", "Students discuss the example."],
+  ["symbolizes", "Students study the example."],
+  ["denotes", "Students discuss the example."],
+  ["shows", "Students discuss the example."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `The example ${verb} the old stone bridge. ${longPad}`;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
+  const expected = line.replace(/the example\./i, `the example (the example ${verb} the old stone bridge).`);
   assert(attach && attach.text === expected, attach && attach.text);
 }
 const roadLines = packedPrevious.slice();
@@ -954,6 +970,10 @@ for (const [fact, line] of [
   ["The example belongs to the old village teacher.", "Students remember the example."],
   ["The example opens the heavy wooden door.", "Students remember the example."],
   ["The example breaks the old stone bridge.", "Students remember the example."],
+  ...["discusses", "examines", "repeats", "damages", "crosses", "covers", "visits", "repairs", "photographs"].map((verb) => [`The example ${verb} the old stone bridge.`, "Students remember the example."]),
+  ["The example mentions the quiet old harbor.", "Students remember the example."],
+  ["The example carries the three heavy notebooks.", "Students remember the example."],
+  ["The example follows the printed old diagram.", "Students remember the example."],
   ["The example is painted as the old stone bridge.", "Students remember the example."],
   ["The example is written as the old stone bridge.", "Students remember the example."],
   ["The crew carries three heavy boxes.", "The crew waits."],
