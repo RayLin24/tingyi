@@ -1512,6 +1512,19 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const theOne = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The one is ready.", 12000).find((plan) => plan.omittedAttach);
+assert(theOne && theOne.text === "The vessel that the lecturer names the vessel Mira is ready.", theOne && theOne.text);
+const choseOne = globalThis.TingyiTranslate.planContextRequests(shortNaming, "They chose the one.", 12000).find((plan) => plan.omittedAttach);
+assert(choseOne && choseOne.text === "They chose the vessel that the lecturer names the vessel Mira.", choseOne && choseOne.text);
+for (const line of ["The one who left stayed.", "The one of them is ready.", "The one vessel is ready.", "That one is ready.", "This one is ready.", "One is ready.", "The ones are ready.", "That point is important.", "This vessel is ready.", "That vessel is ready.", "The market is closed.", "The lesson is long.", "The crew is ready.", "The students are ready.", "The lecturer continues.", "The naming is important.", "The naming ceremony ended.", "The weather is cold."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /the vessel that the lecturer names the vessel Mira/.test(plan.text) && !/The vessel is ready/.test(line)), line);
+}
+const oneAndCalled = shortNaming.slice();
+oneAndCalled[46] = `The lecturer called the vessel Mira. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(oneAndCalled, "The one is ready.", 12000).some((plan) => plan.omittedAttach), "the one stays with two naming clauses");
+const oneLateOnly = shortNaming.slice();
+oneLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(oneLateOnly, "The one is ready.", 12000).some((plan) => plan.omittedAttach), "late does not fill the one");
 const didSame = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer did the same.", 12000).find((plan) => plan.omittedAttach);
 assert(didSame && didSame.text === "The lecturer did the same (The lecturer names the vessel Mira).", didSame && didSame.text);
 for (const line of ["The lecturer did the same yesterday.", "The lecturer did the same thing.", "The lecturer does the same.", "The lecturer did so.", "The lecturer continues.", "The market is closed.", "The lesson is long.", "The crew is ready.", "The students are ready.", "That point is important.", "This vessel is ready.", "That vessel is ready.", "The weather is cold.", "The sky is clear."]) {
