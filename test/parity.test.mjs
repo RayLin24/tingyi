@@ -413,6 +413,13 @@ const fluentStudy = globalThis.TingyiNotes.fluentChapters({
     { title: "陶工在轮子上塑造粘土。", bullets: ["窑炉将粘土烧制直至其变硬。"] },
     { title: "法国大革命始于巴黎巴士底狱。", bullets: ["议会宣布了公民的权利。"] },
     { title: "老桥是过河的唯一通道。", bullets: [] },
+    { title: "沸水在水壶中变成蒸汽。", bullets: [] },
+    { title: "石拱门是运河上唯一的道路。", bullets: [] },
+    { title: "图书馆在黄昏时关闭。", bullets: [] },
+    { title: "卡车将碎石运至采石场。", bullets: [] },
+    { title: "天空是蓝色的，因为空气散射蓝光。", bullets: [] },
+    { title: "夕阳留下红光。", bullets: [] },
+    { title: "水循环包括蒸发、凝结和降雨。", bullets: [] },
   ],
 });
 const fluentMarkdown = toMarkdown({ ok: true, method: "summarizer", overview: "概要", excerpt: "", terms: [], chapters: fluentStudy.chapters }, "笔记");
@@ -424,6 +431,15 @@ assert(fluentMarkdown.includes("法国大革命始于巴黎巴士底狱"), fluen
 assert(fluentMarkdown.includes("议会宣布了公民的权利"), fluentMarkdown);
 assert(fluentMarkdown.includes("老桥是过河的唯一通道"), fluentMarkdown);
 assert(!fluentMarkdown.includes("红光来…"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 石拱门\n\n- 过运河只能走石拱门。"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 图书馆\n\n- 到了黄昏，图书馆会关闭。"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 沸水\n"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 卡车\n"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 天空\n"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 夕阳\n"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 水循环\n"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 老桥\n"), fluentMarkdown);
+assert(!fluentMarkdown.includes("## 0:00 过运河") && !fluentMarkdown.includes("## 0:00 到了黄昏"), fluentMarkdown);
 const duplicated = toMarkdown({
   ok: true,
   method: "summarizer",
