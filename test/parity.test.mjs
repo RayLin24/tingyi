@@ -745,6 +745,10 @@ assert(namedWindowAttach && namedWindowAttach.text === "The window that the lect
 for (const [fact, expected] of [
   ["The classroom keeps a window.", "The window (the classroom keeps a window) is open."],
   ["There is a tall window in the classroom.", "The window (there is a tall window in the classroom) is open."],
+  ["The classroom keeps a tall window closed.", "The window (the classroom keeps a tall window closed) is open."],
+  ["The classroom keeps a window open.", "The window (the classroom keeps a window open) is open."],
+  ["There is a tall window facing the street.", "The window (there is a tall window facing the street) is open."],
+  ["There is a tall window that faces the street.", "The window (there is a tall window that faces the street) is open."],
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
