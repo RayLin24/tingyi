@@ -870,6 +870,24 @@ const plainExample = await globalThis.TingyiTranslate.translateLines(["Students 
   translateText: async (text) => (text === "Students remember the example." ? "ORIGINAL" : "REWRITTEN"),
 });
 assert(plainExample[0] === "ORIGINAL", plainExample[0]);
+for (const [fact, line] of [
+  ["The example was printed on the last page of the notebook.", "Students remember the example."],
+  ["The crew ate lunch beside the canal.", "The crew waits."],
+  ["The stone road was repaired in spring.", "They walked the stone road."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: lines.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
+  assert(!stayed[0].includes("the stone ("), stayed[0]);
+}
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
