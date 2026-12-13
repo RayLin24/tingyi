@@ -1488,6 +1488,17 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const otherWords = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stopped, in other words.", 12000).find((plan) => plan.omittedAttach);
+assert(otherWords && otherWords.text === "The lecturer names the vessel Mira, in other words, the lecturer stopped.", otherWords && otherWords.text);
+for (const line of ["The weather is cold, in other words.", "The sky is clear, in other words.", "The market is closed, in other words.", "The crew waits, in other words.", "That point is important, in other words.", "That point is important.", "The weather is cold.", "The lecturer continues.", "Students remember the example.", "The crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /in other words, the lecturer stopped/.test(plan.text)), line);
+}
+const wordsAndLate = shortNaming.slice();
+wordsAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(wordsAndLate, "The lecturer stopped, in other words.", 12000).some((plan) => plan.omittedAttach), "in other words stays with two lecturer clauses");
+const wordsLateOnly = shortNaming.slice();
+wordsLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(wordsLateOnly, "The lecturer stopped, in other words.", 12000).some((plan) => plan.omittedAttach), "late does not fill in other words");
 const saidSo = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer said so.", 12000).find((plan) => plan.omittedAttach);
 assert(saidSo && saidSo.text === "The lecturer said that the lecturer names the vessel Mira.", saidSo && saidSo.text);
 const saysSo = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer says so.", 12000).find((plan) => plan.omittedAttach);
