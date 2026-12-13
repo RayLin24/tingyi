@@ -6,7 +6,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ ok: false, error: "本机日语音色还没加载" });
       return true;
     }
-    speak(message.text)
+    speak(message.text, message.voice)
       .then((result) => sendResponse({ ok: true, audio: result.audio, phonemes: result.phonemes, bytes: result.bytes }))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;

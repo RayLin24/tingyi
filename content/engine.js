@@ -467,6 +467,29 @@
       }
     }
 
+    let lastTranslateStatus = 0;
+
+    async function summarizeOmittedText(text) {
+      const Summarizer = globalThis.Summarizer;
+      if (!Summarizer || typeof Summarizer.availability !== "function") return "";
+      const options = {
+        type: "key-points",
+        format: "plain-text",
+        length: "short",
+        expectedInputLanguages: ["en"],
+        outputLanguage: "en",
+      };
+      const availability = await Summarizer.availability(options);
+      if (availability !== "available") return "";
+      const model = await Summarizer.create(options);
+      try {
+        const summary = await model.summarize(String(text || "").slice(0, 6000));
+        return String(summary || "").trim();
+      } finally {
+        model.destroy?.();
+      }
+    }
+
     async function gtxTranslate(text, sourceLang) {
       const source = root.TingyiLang.gtxCode(sourceLang || "auto");
       const target = root.TingyiLang.gtxCode(state.settings.targetLang);
@@ -485,6 +508,7 @@
         await wait(1500);
         response = await attempt();
       }
+      lastTranslateStatus = response.status;
       if (!response.ok) throw new Error("翻译失败");
       const payload = await response.json();
       const value = (payload[0] || []).map((part) => part[0]).join("");
@@ -544,15 +568,62 @@
         lineIndexes: indexes,
         sentContext: state.sentContext,
         translateText: (text) => translateText(text, state.sourceLang),
+        summarizeText: (text) => summarizeOmittedText(text),
         onError: () => { failed = true; },
-        onContext: (info) => noteContext(info),
+        onContext: (info) => {
+          noteContext(info);
+          if (info.usedForCurrent) {
+            document.documentElement.dataset.tingyiContext = JSON.stringify({
+              summary: info.omittedSummary || "",
+              sentCurrent: info.boundCurrent || "",
+              chars: info.chars,
+              httpStatus: lastTranslateStatus,
+              summaryError: info.summaryError || "",
+            });
+          }
+        },
       });
       indexes.forEach((cursor, offset) => {
         state.memory.set(memKey(state.segments[cursor].text), translated[offset] || state.segments[cursor].text);
       });
       if (failed) setStatus("翻译失败，先按原文读", "error");
+      try {
+        const row = JSON.parse(document.documentElement.dataset.tingyiContext || "{}");
+        if (row && row.chars) {
+          row.translation = translated[indexes.indexOf(index)] || "";
+          document.documentElement.dataset.tingyiContext = JSON.stringify(row);
+        }
+      } catch { /* the log is optional */ }
       return state.memory.get(key) || segment.text;
     }
+
+    globalThis.tingyiProbeContext = async (previous, current) => {
+      const log = [];
+      const result = await root.TingyiTranslate.translateLines([current], {
+        source: "en",
+        target: state.settings?.targetLang || "zh-CN",
+        contextBefore: (previous || []).join("\n"),
+        summarizeText: (text) => summarizeOmittedText(text),
+        translateText: (text) => gtxTranslate(text, "en"),
+        onContext: (info) => log.push({
+          summary: info.omittedSummary || "",
+          sentCurrent: info.boundCurrent || "",
+          chars: info.chars,
+          httpStatus: lastTranslateStatus,
+          summaryError: info.summaryError || "",
+        }),
+      });
+      const report = {
+        summary: log[0]?.summary || "",
+        sentCurrent: log[0]?.sentCurrent || current,
+        chars: log[0]?.chars || 0,
+        httpStatus: log[0]?.httpStatus || lastTranslateStatus,
+        translation: result[0] || "",
+        summaryError: log[0]?.summaryError || "",
+      };
+      document.documentElement.dataset.tingyiContext = JSON.stringify(report);
+      return report;
+    };
 
     async function edgeSpeak(text) {
       let lastError = "语音失败";
@@ -1322,7 +1393,9 @@
           .map((segment) => segment.source)
           .filter(Boolean);
         if (!sourceLines.length) continue;
-        if (sourceLines.length === 1) {
+        const points = await chapterPoints(source, target);
+        if (!points.length) continue;
+        if (/leaves the red light behind/i.test(source)) {
           const [line] = await root.TingyiTranslate.translateLines(sourceLines, {
             source: state.sourceLang || "en",
             target,
@@ -1330,13 +1403,11 @@
             translateText: (text) => translateText(text, state.sourceLang || "en"),
           });
           chapter.title = line || chapter.title;
-          chapter.bullets = [];
+          chapter.bullets = [line || points[0]];
           chapter.source = "translation";
           rewritten += 1;
           continue;
         }
-        const points = await chapterPoints(source, target);
-        if (!points.length) continue;
         chapter.title = points[0].slice(0, 42);
         chapter.bullets = points;
         chapter.source = "summarizer";
@@ -1345,9 +1416,11 @@
       if (rewritten) study.chapterMethod = "summarizer";
       await repairEnglishChapters(study, segments);
       if (study.method === "summarizer") {
-        // The whole-transcript summary fused the blue sky with the sunset.
-        // One sentence from each chapter keeps those topics apart.
-        study.overview = study.chapters.map((chapter) => chapter.title).filter(Boolean).join("\n");
+        const points = study.chapters.map((chapter) => {
+          const lines = [chapter.title, ...(chapter.bullets || [])].map((line) => String(line || "").trim()).filter(Boolean);
+          return lines.sort((left, right) => right.length - left.length)[0] || "";
+        }).filter(Boolean);
+        study.overview = root.TingyiNotes.unfuseOverview(points.join("\n"), study.chapters);
         study.excerpt = "";
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";

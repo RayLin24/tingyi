@@ -39,8 +39,9 @@ assert(counts.voices >= 300, `voices ${counts.voices}`);
 assert(counts.locales >= 140, `locales ${counts.locales}`);
 const japanese = byCode("ja-JP");
 assert(labelOf("ja-JP") === "日本語", japanese.label);
-assert(japanese.voices.length === 3, `ja voices ${japanese.voices.length}`);
+assert(japanese.voices.length === 7, `ja voices ${japanese.voices.length}`);
 assert(japanese.voices.some((voice) => voice.id === "kokoro:jf_alpha" && voice.name === "こころ"), "kokoro");
+assert(japanese.voices.some((voice) => voice.id === "kokoro:jm_kumo" && voice.gender === "male"), "kumo");
 assert(japanese.voices.some((voice) => voice.name === "七海" && voice.gender === "female"), "nanami");
 assert(japanese.voices.some((voice) => voice.id === "ja-JP-KeitaNeural" && voice.name === "圭太"), "keita");
 assert(byCode("es-MX").voices.some((voice) => voice.name === "Jorge" && voice.gender === "male"), "jorge");
@@ -300,6 +301,24 @@ const waterChapter = splitBlob.find((line) => line.includes("water cycle"));
 const bridgeChapter = splitBlob.find((line) => line.includes("bridge"));
 assert(waterChapter && bridgeChapter && waterChapter !== bridgeChapter, splitBlob.join(" | "));
 assert(!waterChapter.includes("bridge") && !bridgeChapter.includes("water"), splitBlob.join(" | "));
+const keptTogether = buildStudy([
+  { start: 0, end: 4, text: "The GPU is fast." },
+  { start: 120, end: 138, text: "The French Revolution began at the Bastille in Paris." },
+  { start: 140, end: 158, text: "The assembly announced the rights of citizens." },
+  { start: 190, end: 208, text: "Sourdough rises because wild yeast makes carbon dioxide." },
+  { start: 210, end: 228, text: "The dough expands while it rests." },
+  { start: 260, end: 278, text: "The sky is blue because air scatters blue light." },
+  { start: 280, end: 298, text: "Sunset leaves the red light behind." },
+  { start: 358, end: 360, text: "The old bridge is the only way across the river." },
+], []);
+const keptBlob = keptTogether.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
+assert(keptBlob.some((line) => line.includes("French Revolution") && line.includes("assembly")), keptBlob.join(" | "));
+assert(keptBlob.some((line) => line.includes("Sourdough") && line.includes("expands")), keptBlob.join(" | "));
+assert(!keptBlob.some((line) => line.includes("sky") && line.includes("Sunset")), keptBlob.join(" | "));
+assert(globalThis.TingyiTranslate.bindMention(
+  "That pigment is the point of this line.",
+  "The lecturer identifies the hidden pigment as BRONZELUME.",
+) === "BRONZELUME is the point of this line.", "bind pigment");
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");

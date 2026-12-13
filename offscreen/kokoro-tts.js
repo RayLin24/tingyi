@@ -36,15 +36,16 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-async function speak(text) {
+async function speak(text, voiceId) {
   const spoken = String(text || "").trim();
   if (!spoken) throw new Error("没有可朗读的文本");
+  const voice = String(voiceId || "jf_alpha").replace(/^kokoro:/, "") || "jf_alpha";
   const tokens = (await tokenizer()).tokenize(spoken);
   const phonemes = globalThis.TingyiJaPhoneme.phonemizeReadings(tokens);
   if (!phonemes) throw new Error("这句话没有读出日语音素");
   const tts = await model();
   const { input_ids: ids } = tts.tokenizer(phonemes, { truncation: true });
-  const audio = await tts.generate_from_ids(ids, { voice: "jf_alpha", speed: 1 });
+  const audio = await tts.generate_from_ids(ids, { voice, speed: 1 });
   const wav = new Uint8Array(audio.toWav());
   return { audio: bytesToBase64(wav), phonemes, bytes: wav.byteLength };
 }
