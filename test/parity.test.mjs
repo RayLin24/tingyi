@@ -520,6 +520,25 @@ for (const line of ["This vessel is ready.", "That vessel is ready.", "This vess
   });
   assert(final[0] === "ORIGINAL", `${line} -> ${final[0]}`);
 }
+const harborLines = packedPrevious.slice();
+harborLines[41] = "The vessel sails toward the harbor.";
+const harborPlans = globalThis.TingyiTranslate.planContextRequests(harborLines, "The harbor is quiet.", 12000);
+const harborPacked = harborPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(harborPacked.omittedIndexes.includes(40) && !harborPacked.originalIndexes.includes(40), harborPacked.omittedIndexes.join(","));
+assert(harborPacked.originalIndexes.includes(41), "bridge sentence stays packed");
+const harborAttach = harborPlans.find((plan) => plan.omittedAttach);
+assert(harborAttach && harborAttach.text.includes("names the vessel") && harborAttach.text.includes("is quiet."), harborAttach && harborAttach.text);
+const harborFinal = await globalThis.TingyiTranslate.translateLines(["The harbor is quiet."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: harborLines.join("\n"),
+  translateText: async (text) => (
+    text.includes("names the vessel") && text.includes("is quiet")
+      ? "港口（讲师把船命名为米拉）是安静的。"
+      : "港口是安静的。"
+  ),
+});
+assert(harborFinal[0] === "港口（讲师把船命名为米拉）是安静的。", harborFinal[0]);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
