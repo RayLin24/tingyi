@@ -627,35 +627,19 @@
           usedForCurrent: Boolean(info.usedForCurrent),
           currentLineTranslation: info.currentLineTranslation || "",
           responseTail: info.responseTail || "",
+          sentTail: info.sentTail || "",
+          omittedResolve: Boolean(info.omittedResolve),
+          resolveIndex: info.resolveIndex ?? null,
+          resolveSource: info.resolveSource || "",
+          resolveBefore: info.resolveBefore || "",
           reason: info.reason || "",
         }),
       });
-      const packed = log.find((row) => row.packedIndexes?.length && !row.omittedSlice && !row.control) || log[0] || {};
+      const packed = log.find((row) => !row.omittedSlice && !row.omittedProse && !row.omittedProseBase && !row.control && !row.omittedResolve && row.packedIndexes?.length) || {};
       const omittedRequest = log.find((row) => row.omittedSlice) || {};
       const proseRequest = log.find((row) => row.omittedProse) || {};
       const control = log.find((row) => row.control) || {};
-      let chromeTranslator = { availability: "missing", used: false, alone: "", continuous: "" };
-      if (typeof Translator !== "undefined" && Translator.availability) {
-        try {
-          const availability = await Promise.race([
-            Translator.availability({ sourceLanguage: "en", targetLanguage: "zh" }),
-            wait(8000).then(() => "timeout"),
-          ]);
-          chromeTranslator.availability = String(availability);
-          if (availability === "available") {
-            const translator = await Translator.create({ sourceLanguage: "en", targetLanguage: "zh" });
-            const alone = String(current || "");
-            const definingLine = omittedText.split("\n").find((line) => /\b(?:called|named|names)\s+/i.test(line)) || "";
-            const continuous = `${definingLine.replace(/[.。]\s*$/, "")} ${alone}`.trim();
-            chromeTranslator.alone = String(await translator.translate(alone) || "");
-            chromeTranslator.continuous = String(await translator.translate(continuous) || "");
-            chromeTranslator.used = true;
-            translator.destroy?.();
-          }
-        } catch (error) {
-          chromeTranslator.error = String(error);
-        }
-      }
+      const resolveRequest = log.find((row) => row.omittedResolve) || {};
       const omittedIndexes = packed.omittedIndexes || [];
       const packedIndexes = packed.packedIndexes || [];
       const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
@@ -665,9 +649,48 @@
         const match = String(text || "").match(/\b(?:called|named|names)\s+(?:the\s+\w+\s+)?([A-Z][a-z]{2,})\b/);
         return match && !/^(This|That|The)$/.test(match[1]) ? match[1] : "";
       };
-      const name = named(omittedText) || named(summary) || named(packedText) || packed.name || "";
+      const name = resolveRequest.name || named(omittedText) || "";
       const hasName = (text) => Boolean(name) && new RegExp(`\\b${name}\\b`).test(String(text || ""));
-      const sentCurrent = packed.sentCurrent || current;
+      const sentCurrent = resolveRequest.sentCurrent || current;
+      let chromeTranslator = { availability: "missing", used: false, downloaded: false, alone: "", together: "" };
+      if (typeof Translator !== "undefined" && Translator.availability) {
+        try {
+          const availability = await Promise.race([
+            Translator.availability({ sourceLanguage: "en", targetLanguage: "zh" }),
+            wait(8000).then(() => "timeout"),
+          ]);
+          chromeTranslator.availability = String(availability);
+          if (availability === "available" || availability === "downloadable") {
+            const translator = await Promise.race([
+              Translator.create({
+                sourceLanguage: "en",
+                targetLanguage: "zh",
+                monitor(download) {
+                  download.addEventListener("downloadprogress", (event) => {
+                    chromeTranslator.progress = event.loaded;
+                  });
+                },
+              }),
+              wait(120000).then(() => null),
+            ]);
+            if (!translator) {
+              chromeTranslator.error = "下载或创建超过 120 秒没有完成";
+            } else {
+              chromeTranslator.downloaded = true;
+              chromeTranslator.availabilityAfter = String(await Translator.availability({ sourceLanguage: "en", targetLanguage: "zh" }));
+              const alone = String(current || "");
+              const definingLine = omittedText.split("\n").find((line) => /\b(?:called|named|names)\s+/i.test(line)) || "";
+              const together = `${definingLine.replace(/[.。]\s*$/, "")} ${alone}`.trim();
+              chromeTranslator.alone = String(await translator.translate(alone) || "");
+              chromeTranslator.together = String(await translator.translate(together) || "");
+              chromeTranslator.used = true;
+              translator.destroy?.();
+            }
+          }
+        } catch (error) {
+          chromeTranslator.error = String(error);
+        }
+      }
       const withoutOmitted = control.currentLineTranslation || "";
       const withOmitted = omittedRequest.currentLineTranslation || "";
       const omittedChangedTranslation = Boolean(withOmitted) && withOmitted !== withoutOmitted;
@@ -679,7 +702,7 @@
         httpStatus: packed.httpStatus || lastTranslateStatus,
         translation: finalTranslation,
         name,
-        nameSource: packed.nameSource || "",
+        nameSource: resolveRequest.nameSource || "",
         nameApplied: Boolean(name) && new RegExp(`\\b${name}\\b`).test(sentCurrent),
         summaryInRequest: Boolean(packed.summaryInRequest),
         summaryError: packed.summaryError || "",
@@ -688,17 +711,22 @@
         nameInOmitted: hasName(omittedText),
         nameInSummary: hasName(summary),
         nameInPacked: hasName(packedText),
+        nameFromIndex: resolveRequest.resolveIndex,
+        nameFromText: resolveRequest.resolveSource || "",
+        currentBefore: resolveRequest.resolveBefore || current,
+        currentAfter: resolveRequest.sentCurrent || "",
         definingIndex: omittedIndexes.includes(40) ? 40 : null,
         definingInPackedRequest: packedIndexes.includes(40),
         definingInOmittedRequest: (omittedRequest.packedIndexes || []).includes(40),
         requests: log.map((row) => ({
-          role: row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
+          role: row.omittedResolve ? "omitted-resolve" : row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
           indexes: row.packedIndexes,
           omittedIndexes: row.omittedIndexes,
           chars: row.chars,
           httpStatus: row.httpStatus,
           usedForCurrent: row.usedForCurrent,
           currentLineTranslation: row.currentLineTranslation,
+          sentTail: row.sentTail,
           responseTail: row.responseTail,
           reason: row.reason,
         })),
@@ -714,19 +742,20 @@
           currentSentenceTranslation: proseRequest.currentLineTranslation || "",
         },
         chromeTranslator,
-        finalFrom: omittedChangedTranslation && finalTranslation === withOmitted
-          ? "omitted-original-request"
+        finalFrom: resolveRequest.usedForCurrent && finalTranslation === resolveRequest.currentLineTranslation
+          ? "omitted-resolve-request"
           : "packed-current-request",
-        omittedOriginalParticipated: false,
+        omittedOriginalParticipated: Boolean(
+          resolveRequest.usedForCurrent
+          && resolveRequest.nameSource === "omitted-original"
+          && finalTranslation
+          && finalTranslation === resolveRequest.currentLineTranslation
+        ),
         reason: "",
       };
-      const suffix = proseRequest.currentLineTranslation || "";
-      const nameInSuffix = Boolean(name) && (suffix.includes(name) || /米拉/.test(suffix));
-      report.omittedOriginalParticipated = Boolean(suffix) && suffix !== withoutOmitted && nameInSuffix && !withoutOmitted.includes(name);
-      report.finalFrom = report.omittedOriginalParticipated ? "omitted-prose-request" : "packed-current-request";
       report.reason = report.omittedOriginalParticipated
-        ? "连续文本拆出的当前句译文带上了省略原文里的名字，最终译文用的是这一次。"
-        : `连续文本拆出的当前句是「${suffix || "没有拆出"}」，不带省略原文时是「${withoutOmitted || "没有"}」。${suffix && suffix !== withoutOmitted ? "措辞有一点差别，但当前句没有用上定义句里的 Mira。" : "连续文本没有改变当前句。"}换行那一次是「${withOmitted || "没有"}」。最终译文「${finalTranslation}」来自装入请求里的摘要换名。不能标成省略原文已经参与当前句。`;
+        ? `名字来自省略原文序号 ${resolveRequest.resolveIndex}，不是摘要。解析前是「${report.currentBefore}」，解析后是「${report.currentAfter}」。最终译文来自这次解析后的免费翻译。`
+        : "最终译文没有来自省略原文解析后的那一次翻译，不能标成省略原文已经参与当前句。";
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
     };

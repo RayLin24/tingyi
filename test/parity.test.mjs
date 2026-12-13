@@ -397,6 +397,15 @@ const prosePlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious,
 assert(prosePlan && !prosePlan.text.includes("\n"), "continuous text has no line break");
 assert(prosePlan.text.includes("names the vessel Mira") && prosePlan.text.endsWith("That remark is the point of this line."), prosePlan.text.slice(-90));
 assert(prosePlan.chars <= 12000, String(prosePlan.chars));
+const resolvePlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That remark is the point of this line.", 12000)
+  .find((plan) => plan.omittedResolve);
+assert(resolvePlan && resolvePlan.nameSource === "omitted-original" && resolvePlan.resolveIndex === 40, JSON.stringify(resolvePlan && { name: resolvePlan.name, index: resolvePlan.resolveIndex }));
+assert(resolvePlan.text === `${resolvePlan.name} is the point of this line.`, resolvePlan.text);
+assert(!resolvePlan.text.includes("names the"), resolvePlan.text);
+const otherName = globalThis.TingyiTranslate.resolveFromOmitted("That remark is the point of this line.", [
+  { index: 3, text: "The guide names the river Lumen." },
+]);
+assert(otherName.text === "Lumen is the point of this line." && otherName.index === 3, JSON.stringify(otherName));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
