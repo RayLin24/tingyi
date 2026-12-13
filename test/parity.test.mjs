@@ -500,6 +500,9 @@ const vesselFinal = await globalThis.TingyiTranslate.translateLines(["The vessel
       : "船已经准备好了。"
   ),
 });
+const vesselPlans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The vessel is ready.", 12000);
+const vesselPacked = vesselPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(vesselPacked.omittedIndexes.includes(40), vesselPacked.omittedIndexes.join(","));
 assert(vesselFinal[0] === "讲师命名为米拉的船已经准备好了。", vesselFinal[0]);
 const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is clear."], {
   source: "en",
@@ -592,9 +595,13 @@ const headOrdinary = globalThis.TingyiTranslate.recurringTerms([
   "The data is ready.",
 ]);
 assert(!headOrdinary.includes("idea") && !headOrdinary.includes("area") && !headOrdinary.includes("data"), headOrdinary.join(",") || "none");
-for (const word of ["adam", "rope", "lora", "node"]) {
+for (const word of ["adam", "rope", "lora", "node", "cuda"]) {
   const found = globalThis.TingyiTranslate.recurringTerms([`The ${word} is fast.`, `The ${word} waits.`]);
-  assert(found.includes(word) && !found.includes("idea"), `${word}: ${found.join(",")}`);
+  assert(found.includes(word), `${word}: ${found.join(",") || "none"}`);
+}
+for (const word of ["idea", "area", "data", "code", "home", "sofa", "mode", "role"]) {
+  const found = globalThis.TingyiTranslate.recurringTerms([`The ${word} is fast.`, `The ${word} waits.`]);
+  assert(!found.includes(word), `${word} in ${found.join(",")}`);
 }
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
