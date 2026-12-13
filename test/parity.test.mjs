@@ -468,6 +468,10 @@ const lowerTerms = globalThis.TingyiTranslate.recurringTerms([
 ]);
 assert(lowerTerms.includes("transformer"), lowerTerms.join(","));
 ["video", "long", "today", "again", "small", "maps", "tokens", "This"].forEach((extra) => assert(!lowerTerms.includes(extra), `${extra} in ${lowerTerms.join(",")}`));
+const ordinaryTerms = globalThis.TingyiTranslate.recurringTerms(["A small detail.", "Another small detail."]);
+assert(!ordinaryTerms.includes("detail") && !ordinaryTerms.includes("small") && !ordinaryTerms.includes("[object Set]"), ordinaryTerms.join(",") || "none");
+const scheduleTerms = globalThis.TingyiTranslate.recurringTerms(["The class schedules the lab.", "The lab schedules change."]);
+assert(!scheduleTerms.includes("schedules") && !scheduleTerms.includes("schedule"), scheduleTerms.join(",") || "none");
 const merged = globalThis.TingyiTranslate.mergeGlossary(
   [{ source: "GPU", target: "显卡" }],
   [{ source: "GPU", target: "图形处理器" }, { source: "transformer", target: "变换器" }],
@@ -489,12 +493,30 @@ assert(idiom("Now the ball is in your court") === "Now it is your turn to decide
 assert(idiom("he is under the weather") === "he is feeling ill", idiom("he is under the weather"));
 assert(idiom("I will believe that when pigs fly") === "I will never believe that", idiom("I will believe that when pigs fly"));
 assert(idiom("that happens when pigs fly") === "that will never happen", idiom("that happens when pigs fly"));
+assert(idiom("they threw him under the bus") === "they blamed him to protect themselves", idiom("they threw him under the bus"));
+assert(idiom("they kicked the can down the road") === "they delayed the problem", idiom("they kicked the can down the road"));
+assert(idiom("don't twist my arm") === "don't pressure me", idiom("don't twist my arm"));
+assert(idiom("that's water under the bridge") === "that's already in the past", idiom("that's water under the bridge"));
+assert(idiom("don't beat a dead horse") === "don't keep arguing about a settled matter", idiom("don't beat a dead horse"));
+assert(idiom("let sleeping dogs lie") === "leave the old problem alone", idiom("let sleeping dogs lie"));
+assert(idiom("don't count your chickens before they hatch") === "don't assume success before it happens", idiom("don't count your chickens before they hatch"));
+assert(idiom("they are sitting on the fence") === "they have not decided", idiom("they are sitting on the fence"));
+assert(idiom("it cost an arm and a leg") === "it was very expensive", idiom("it cost an arm and a leg"));
+assert(idiom("this is the tip of the iceberg") === "this is the tip of the iceberg", "iceberg already meaningful");
 assert(idiom("don't spill the beans") === "don't spill the beans", "beans already meaningful");
 assert(idiom("bite the bullet") === "bite the bullet", "bullet already meaningful");
 const wordCues = globalThis.TingyiCaptions.parseJson3({
   events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "Hello", tOffsetMs: 0 }, { utf8: "GPU", tOffsetMs: 400 }] }],
 });
-assert(wordCues[0].words[0].start === 1 && wordCues[0].words[1].start === 1.4 && wordCues[0].words[1].end === 3, JSON.stringify(wordCues[0].words));
+assert(wordCues[0].words[0].start === 1 && wordCues[0].words[0].end === 1.4 && wordCues[0].words[1].start === 1.4 && wordCues[0].words[1].end === 3, JSON.stringify(wordCues[0].words));
+const gapJson = globalThis.TingyiCaptions.parseJson3({
+  events: [{
+    tStartMs: 1000,
+    dDurationMs: 2000,
+    segs: [{ utf8: "Hello", tOffsetMs: 0 }, { utf8: " ", tOffsetMs: 200 }, { utf8: "GPU", tOffsetMs: 1500 }],
+  }],
+});
+assert(gapJson[0].words[0].end === 1.2 && gapJson[0].words[1].start === 2.5 && gapJson[0].words[1].end === 3, JSON.stringify(gapJson[0].words));
 const timedSentence = globalThis.TingyiSegment.segmentCues(wordCues);
 assert(timedSentence[0].start === 1 && timedSentence[0].end === 3 && timedSentence[0].words.length === 2, JSON.stringify(timedSentence[0]));
 assert(timedSentence[0].words[0].start === 1 && timedSentence[0].words[1].start === 1.4, JSON.stringify(timedSentence[0].words));
@@ -512,7 +534,12 @@ assert(paced.offset !== (2 - 1) * linearFit, `word pace ${paced.offset} linear $
 const plainCue = globalThis.TingyiSubs.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello GPU\n");
 assert(!plainCue[0].words && !globalThis.TingyiSegment.segmentCues(plainCue)[0].words, "plain vtt has no word times");
 const markedCue = globalThis.TingyiSubs.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<00:00:01.200>Hello <00:00:02.000>GPU\n");
-assert(markedCue[0].words[0].start === 1.2 && markedCue[0].words[1].start === 2, JSON.stringify(markedCue[0].words));
+assert(markedCue[0].words[0].start === 1.2 && markedCue[0].words[0].end === 2 && markedCue[0].words[1].start === 2, JSON.stringify(markedCue[0].words));
+const gapCue = globalThis.TingyiSubs.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<00:00:01.000>Hello <00:00:01.200> <00:00:02.500>GPU\n");
+assert(gapCue[0].words[0].start === 1 && gapCue[0].words[0].end === 1.2 && gapCue[0].words[1].start === 2.5 && gapCue[0].words[1].end === 3, JSON.stringify(gapCue[0].words));
+const gapSentence = globalThis.TingyiSegment.segmentCues(gapCue);
+const gapElapsed = globalThis.TingyiSegment.speechElapsed(gapSentence[0].words, 2);
+assert(gapSentence[0].words[0].end === 1.2 && Math.abs(gapElapsed - 0.2) < 1e-9, `${gapElapsed} ${JSON.stringify(gapSentence[0].words)}`);
 const markedSentence = globalThis.TingyiSegment.segmentCues(markedCue);
 assert(markedSentence[0].words[0].start === 1.2 && markedSentence[0].start === 1.2, JSON.stringify(markedSentence[0]));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
@@ -663,6 +690,11 @@ assert(repair("to much rain") === "too much rain", "too much");
 assert(repair("better then this") === "better than this", "than");
 assert(repair("and then we left") === "and then we left", "then stays");
 assert(repair("in the passed week") === "in the past week", "passed");
+assert(repair("We must of left for all intensive purposes.") === "We must have left for all intents and purposes.", repair("We must of left for all intensive purposes."));
+assert(repair("That is a case and point.") === "That is a case in point.", repair("That is a case and point."));
+assert(repair("They are one in the same.") === "They are one and the same.", repair("They are one in the same."));
+assert(repair("I'm suppose to leave.") === "I'm supposed to leave.", repair("I'm suppose to leave."));
+assert(repair("I suppose tomorrow is fine.") === "I suppose tomorrow is fine.", "suppose stays");
 assert(repair("The train leaves at noon and the sky is clear.") === "The train leaves at noon and the sky is clear.", "english period stays");
 assert(repair("電車は正午に出発します. - 空は晴れています。") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します. - 空は晴れています。"));
 assert(repair("電車は正午に出発します空は晴れています") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します空は晴れています"));
