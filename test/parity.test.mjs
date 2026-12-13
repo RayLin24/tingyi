@@ -470,17 +470,33 @@ for (const line of [
   assert(!globalThis.TingyiTranslate.planContextRequests(namingOnly, line, 12000).some((plan) => plan.omittedAttach), line);
 }
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That point is important.", namingOnly).text === "That point is important.", "point stays beside naming");
-for (const [line, expected] of [
-  ["Students remember the example.", "Students remember the example (the lecturer names the vessel Mira)."],
-  ["The crew waits.", "The crew waits (the lecturer names the vessel Mira)."],
+for (const line of [
+  "Students remember the example.",
+  "The crew waits.",
+  "The weather is cold.",
+  "Please open the door.",
+  "The lecturer continues.",
+  "The sky is clear.",
+  "They remembered the story.",
+  "The audience waits outside.",
+  "The crew waits for the boat.",
+  "The boat waited.",
+  "I wait.",
+  "Please wait.",
+  "Nobody waits.",
+  "We remember the example.",
+  "The students still remember the example.",
+  "Everyone waits.",
+  "Someone waits.",
+  "The captain waits.",
+  "The audience waits.",
+  "People wait.",
+  "Later the crew waits.",
+  "Then the students remember the example.",
 ]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  assert(attach && attach.text === expected && attach.name === "Mira" && attach.nameSource === "omitted-original", attach && attach.text);
-  assert(plans.some((plan) => (plan.omittedIndexes || []).includes(40)), "naming sentence is omitted");
-}
-for (const line of ["The weather is cold.", "Please open the door.", "The lecturer continues.", "The sky is clear.", "They remembered the story.", "The audience waits outside.", "The crew waits for the boat.", "The boat waited.", "I wait.", "Please wait.", "Nobody waits.", "We remember the example.", "The students still remember the example."]) {
-  assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
+  assert(!plans.some((plan) => plan.omittedAttach), line);
+  assert(globalThis.TingyiTranslate.resolveFromOmitted(line, [{ index: 40, text: "The lecturer names the vessel Mira." }]).text === line, line);
 }
 async function productSailFinal(lines) {
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, "It sails at dawn.", 12000);
@@ -759,8 +775,7 @@ for (const line of ["A window is open.", "The windows are open."]) {
   });
   assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
-const crewBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
-assert(crewBesideWindow && crewBesideWindow.text === "The crew waits (the lecturer names the vessel Mira)." && !crewBesideWindow.text.includes("window"), crewBesideWindow && crewBesideWindow.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(windowLines, "The crew waits.", 12000).some((plan) => plan.omittedAttach), "crew waits does not take the naming sentence");
 const shortWindow = packedPrevious.slice();
 shortWindow[45] = windowFact;
 const shortPlans = globalThis.TingyiTranslate.planContextRequests(shortWindow, "The window is open.", 12000);
@@ -908,11 +923,9 @@ const plainExample = await globalThis.TingyiTranslate.translateLines(["Students 
   source: "en",
   target: "zh-CN",
   contextBefore: packedPrevious.join("\n"),
-  translateText: async (text) => (
-    text === "Students remember the example (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"
-  ),
+  translateText: async (text) => (text === "Students remember the example." ? "ORIGINAL" : "REWRITTEN"),
 });
-assert(plainExample[0] === "NAMED", plainExample[0]);
+assert(plainExample[0] === "ORIGINAL", plainExample[0]);
 for (const fact of [
   "The old example concerns the stone bridge.",
   "The famous example concerns the stone bridge.",
@@ -1255,25 +1268,12 @@ for (const [fact, line] of [
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。!?？！]\s*$/, "").replace(/^(?:later|then|soon|now)\s+/i, "").trim();
-  const holdsNaming = (/\bwaits?$/i.test(stem) || /\bremembers?\s+the\s+example$/i.test(stem))
-    && !/^(?:that|this|it|as|please|i|we|you|they|he|she|nobody|no one|none|nothing)\b/i.test(stem)
-    && !/\b(?:still|just|already|always|never|often|also|even)\b/i.test(stem);
-  if (holdsNaming) {
-    assert(attach && attach.text.includes("the lecturer names the vessel Mira") && !attach.text.toLowerCase().includes(fact.replace(/[.。]\s*$/, "").toLowerCase()), fact);
-  } else {
-    assert(!attach, fact);
-  }
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
     target: "zh-CN",
     contextBefore: lines.join("\n"),
-    translateText: async (text) => (
-      text === line || (holdsNaming && text.includes("names the vessel Mira") && !text.toLowerCase().includes(fact.replace(/[.。]\s*$/, "").toLowerCase()))
-        ? "ORIGINAL"
-        : "REWRITTEN"
-    ),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
   assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
   assert(!stayed[0].includes("the stone ("), stayed[0]);
