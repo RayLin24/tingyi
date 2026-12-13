@@ -871,6 +871,10 @@ const keepsLines = packedPrevious.slice();
 keepsLines[45] = `The crew keeps watch beside the gate. ${longPad}`;
 const keepsAttach = globalThis.TingyiTranslate.planContextRequests(keepsLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
 assert(keepsAttach && keepsAttach.text === "The crew (the crew keeps watch beside the gate) waits.", keepsAttach && keepsAttach.text);
+const stoodLines = packedPrevious.slice();
+stoodLines[45] = `The crew stood watch beside the gate. ${longPad}`;
+const stoodAttach = globalThis.TingyiTranslate.planContextRequests(stoodLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
+assert(stoodAttach && stoodAttach.text === "The crew (the crew stood watch beside the gate) waits.", stoodAttach && stoodAttach.text);
 const plainExample = await globalThis.TingyiTranslate.translateLines(["Students remember the example."], {
   source: "en",
   target: "zh-CN",
@@ -889,6 +893,9 @@ for (const fact of [
   "The example was about bridges.",
   "The example is the story of the old stone bridge.",
   ...["shows", "means", "describes", "explains", "illustrates", "represents", "stands for", "deals with"].map((verb) => `The example ${verb} the old stone bridge.`),
+  "The example shows the bridge.",
+  "The example means rain.",
+  "The example describes a bridge.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -914,6 +921,11 @@ for (const [fact, line] of [
   ["The stone road was repaired in spring.", "They walked the stone road."],
   ["The lecture mentioned a quiet harbor.", "The lecture is long."],
   ["The town kept the old custom.", "People left the town."],
+  ["The road was covered with wet leaves.", "The road is long."],
+  ["The river was frozen all winter.", "The river is wide."],
+  ["The example was painted bright blue yesterday.", "Students remember the example."],
+  ["The example stayed closed all morning.", "Students remember the example."],
+  ["The market sold fresh bread yesterday morning.", "The market is closed."],
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
