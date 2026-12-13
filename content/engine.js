@@ -574,11 +574,14 @@
           noteContext(info);
           if (info.usedForCurrent) {
             document.documentElement.dataset.tingyiContext = JSON.stringify({
-              summary: info.omittedSummary || "",
-              sentCurrent: info.boundCurrent || "",
-              chars: info.chars,
-              httpStatus: lastTranslateStatus,
-              summaryError: info.summaryError || "",
+        summary: info.omittedSummary || "",
+        sentCurrent: info.boundCurrent || "",
+        chars: info.chars,
+        httpStatus: lastTranslateStatus,
+        name: info.name || "",
+        nameSource: info.nameSource || "",
+        summaryInRequest: Boolean(info.summaryInRequest),
+        summaryError: info.summaryError || "",
             });
           }
         },
@@ -610,6 +613,9 @@
           sentCurrent: info.boundCurrent || "",
           chars: info.chars,
           httpStatus: lastTranslateStatus,
+          name: info.name || "",
+          nameSource: info.nameSource || "",
+          summaryInRequest: Boolean(info.summaryInRequest),
           summaryError: info.summaryError || "",
         }),
       });
@@ -619,6 +625,9 @@
         chars: log[0]?.chars || 0,
         httpStatus: log[0]?.httpStatus || lastTranslateStatus,
         translation: result[0] || "",
+        name: log[0]?.name || "",
+        nameSource: log[0]?.nameSource || "",
+        summaryInRequest: Boolean(log[0]?.summaryInRequest),
         summaryError: log[0]?.summaryError || "",
       };
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
@@ -1346,13 +1355,30 @@
     async function currentStudy() {
       // Chapter buttons have to appear before a full-video translation returns.
       // Lines already dubbed use that wording. The rest stay on the caption text.
+      const meaningScores = new Map();
+      try {
+        const pairs = [];
+        for (let index = 1; index < state.segments.length; index += 1) {
+          pairs.push([state.segments[index - 1].text, state.segments[index].text]);
+        }
+        if (pairs.length) {
+          const scored = await chrome.runtime.sendMessage({ type: "topics", pairs });
+          (scored?.scores || []).forEach((score, index) => {
+            const pair = pairs[index];
+            if (pair) meaningScores.set(`${pair[0]}\n${pair[1]}`, score);
+          });
+        }
+      } catch { /* lexical grouping still runs */ }
       const segments = state.segments.map((segment) => ({
         start: segment.start,
         end: segment.end,
         text: segment.translated || segment.text,
         source: segment.text,
       }));
-      const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);
+      const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary, (left, right) => {
+        const score = meaningScores.get(`${left}\n${right}`);
+        return typeof score === "number" && score >= 0.08;
+      });
       if (!study.ok) return study;
       const polishing = polishTranscript(segments.map((segment) => ({ text: segment.source })));
       const extra = summaryModelPromise
@@ -1383,44 +1409,34 @@
       const target = state.settings?.targetLang || "zh-CN";
       let rewritten = 0;
       for (const chapter of study.chapters) {
-        const source = segments
-          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
-          .map((segment) => segment.source)
-          .filter(Boolean)
-          .join(" ");
         const sourceLines = segments
           .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
-          .map((segment) => segment.source)
+          .map((segment) => root.TingyiNotes.stripMarkers(segment.source))
           .filter(Boolean);
+        const source = sourceLines.join(" ");
         if (!sourceLines.length) continue;
         const points = await chapterPoints(source, target);
-        if (!points.length) continue;
-        if (/leaves the red light behind/i.test(source)) {
-          const [line] = await root.TingyiTranslate.translateLines(sourceLines, {
-            source: state.sourceLang || "en",
-            target,
-            glossary: state.settings?.glossary,
-            translateText: (text) => translateText(text, state.sourceLang || "en"),
-          });
-          chapter.title = line || chapter.title;
-          chapter.bullets = [line || points[0]];
-          chapter.source = "translation";
-          rewritten += 1;
-          continue;
-        }
-        chapter.title = points[0].slice(0, 42);
-        chapter.bullets = points;
-        chapter.source = "summarizer";
+        const translatedLines = await root.TingyiTranslate.translateLines(sourceLines, {
+          source: state.sourceLang || "en",
+          target,
+          glossary: state.settings?.glossary,
+          translateText: (text) => translateText(text, state.sourceLang || "en"),
+        });
+        const referent = root.TingyiNotes.referentOf(translatedLines);
+        const resolved = points.map((point) => root.TingyiNotes.resolvePronoun(point, referent));
+        const bullets = root.TingyiNotes.keepGrounded(resolved, translatedLines)
+          .map((point) => root.TingyiNotes.resolvePronoun(point, referent))
+          .filter(Boolean);
+        if (!bullets.length) continue;
+        chapter.title = bullets[0];
+        chapter.bullets = bullets;
+        chapter.source = resolved.some((point) => root.TingyiNotes.groundedPoint(point, translatedLines)) ? "summarizer" : "translation";
         rewritten += 1;
       }
       if (rewritten) study.chapterMethod = "summarizer";
       await repairEnglishChapters(study, segments);
       if (study.method === "summarizer") {
-        const points = study.chapters.map((chapter) => {
-          const lines = [chapter.title, ...(chapter.bullets || [])].map((line) => String(line || "").trim()).filter(Boolean);
-          return lines.sort((left, right) => right.length - left.length)[0] || "";
-        }).filter(Boolean);
-        study.overview = root.TingyiNotes.unfuseOverview(points.join("\n"), study.chapters);
+        study.overview = study.chapters.flatMap((chapter) => (chapter.bullets || []).slice(0, 2)).filter(Boolean).join("\n");
         study.excerpt = "";
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";

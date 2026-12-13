@@ -212,14 +212,8 @@
       pop.style.right = "12px";
     }
 
-    function voicePop() {
-      closeSheet();
-      if (popKind === "voice") {
-        closePop();
-        return;
-      }
-      popKind = "voice";
-      pop.hidden = false;
+    function drawVoicePop() {
+      if (popKind !== "voice") return;
       pop.replaceChildren();
       placePop(container.querySelector("[data-voice]"));
       const language = root.TingyiLang.byCode(settings.targetLang);
@@ -235,6 +229,22 @@
           options.onChange?.({ voice: voice.id, gender: voice.gender });
           closePop();
         }));
+      });
+    }
+
+    function voicePop() {
+      closeSheet();
+      if (popKind === "voice") {
+        closePop();
+        return;
+      }
+      popKind = "voice";
+      pop.hidden = false;
+      drawVoicePop();
+      // System voices arrive after chrome.tts.getVoices. Draw again when they do,
+      // so the menu is not stuck with only the voices known at the click.
+      root.TingyiLang.attachSystemVoices?.().then((added) => {
+        if (added?.length) drawVoicePop();
       });
     }
 

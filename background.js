@@ -132,6 +132,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;
   }
+  if (message?.type === "system-voices") {
+    chrome.tts.getVoices((voices) => {
+      sendResponse((voices || [])
+        .filter((voice) => /^ja\b/i.test(String(voice.lang || "")))
+        .map((voice) => ({ name: voice.voiceName, lang: voice.lang })));
+    });
+    return true;
+  }
+  if (message?.type === "topics") {
+    ensureOffscreen()
+      .then(() => chrome.runtime.sendMessage({ type: "topics-offscreen", pairs: message.pairs || [] }))
+      .then((result) => sendResponse(result || { ok: false, scores: [] }))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), scores: [] }));
+    return true;
+  }
   if (message?.type === "tts") {
     ensureOffscreen()
       .then(() => askOffscreen(message.text, message.voice))

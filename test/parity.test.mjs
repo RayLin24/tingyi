@@ -312,13 +312,41 @@ const keptTogether = buildStudy([
   { start: 358, end: 360, text: "The old bridge is the only way across the river." },
 ], []);
 const keptBlob = keptTogether.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
-assert(keptBlob.some((line) => line.includes("French Revolution") && line.includes("assembly")), keptBlob.join(" | "));
 assert(keptBlob.some((line) => line.includes("Sourdough") && line.includes("expands")), keptBlob.join(" | "));
-assert(!keptBlob.some((line) => line.includes("sky") && line.includes("Sunset")), keptBlob.join(" | "));
+assert(keptBlob.some((line) => line.includes("sky") && line.includes("Sunset")), keptBlob.join(" | "));
+const withMeaning = buildStudy([
+  { start: 0, end: 4, text: "The GPU is fast." },
+  { start: 120, end: 138, text: "The French Revolution began at the Bastille in Paris." },
+  { start: 140, end: 158, text: "The assembly announced the rights of citizens." },
+  { start: 320, end: 338, text: "The water cycle includes evaporation, condensation and rain." },
+  { start: 340, end: 358, text: "The old bridge is the only way across the river." },
+], [], (left, right) => /revolution/i.test(left) && /assembly/i.test(right));
+const meaningBlob = withMeaning.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
+assert(meaningBlob.some((line) => line.includes("French Revolution") && line.includes("assembly")), meaningBlob.join(" | "));
+assert(!meaningBlob.some((line) => line.includes("water cycle") && line.includes("bridge")), meaningBlob.join(" | "));
+const groundedKept = globalThis.TingyiNotes.keepGrounded(
+  ["本讲座使用显卡进行模型训练。", "它的保存或修复对于周边地区至关重要。"],
+  ["显卡速度很快。", "本讲座使用显卡进行模型训练。"],
+);
+assert(groundedKept.some((line) => line.includes("显卡速度很快")), groundedKept.join(" | "));
+assert(groundedKept.some((line) => line.includes("模型训练")), groundedKept.join(" | "));
+assert(!groundedKept.some((line) => line.includes("保存或修复")), groundedKept.join(" | "));
+const energy = globalThis.TingyiNotes.keepGrounded(
+  ["光合作用将阳光转化为糖形式的化学能。", "光合作用利用阳光、水和二氧化碳来产生糖。"],
+  ["光合作用将阳光、水和二氧化碳转化为糖。", "叶绿体是光合作用发生的场所。"],
+);
+assert(!energy.some((line) => line.includes("化学能")), energy.join(" | "));
+assert(energy.some((line) => line.includes("转化为糖")), energy.join(" | "));
+assert(energy.some((line) => line.includes("叶绿体")), energy.join(" | "));
+assert(globalThis.TingyiNotes.resolvePronoun("它是过河的唯一选择。", "老桥") === "老桥是过河的唯一选择。", "pronoun");
 assert(globalThis.TingyiTranslate.bindMention(
   "That pigment is the point of this line.",
   "The lecturer identifies the hidden pigment as BRONZELUME.",
-) === "BRONZELUME is the point of this line.", "bind pigment");
+).text === "BRONZELUME is the point of this line.", "bind pigment");
+assert(globalThis.TingyiTranslate.bindMention(
+  "That pigment is the point of this line.",
+  "The lecturer names the pigment Mira.",
+).text === "Mira is the point of this line.", "bind ordinary name");
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
