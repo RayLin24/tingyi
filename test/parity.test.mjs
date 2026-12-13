@@ -867,6 +867,10 @@ const watchLines = packedPrevious.slice();
 watchLines[45] = `The crew kept watch beside the gate. ${longPad}`;
 const watchAttach = globalThis.TingyiTranslate.planContextRequests(watchLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
 assert(watchAttach && watchAttach.text === "The crew (the crew kept watch beside the gate) waits.", watchAttach && watchAttach.text);
+const keepsLines = packedPrevious.slice();
+keepsLines[45] = `The crew keeps watch beside the gate. ${longPad}`;
+const keepsAttach = globalThis.TingyiTranslate.planContextRequests(keepsLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
+assert(keepsAttach && keepsAttach.text === "The crew (the crew keeps watch beside the gate) waits.", keepsAttach && keepsAttach.text);
 const plainExample = await globalThis.TingyiTranslate.translateLines(["Students remember the example."], {
   source: "en",
   target: "zh-CN",
@@ -882,6 +886,9 @@ for (const fact of [
   "The example refers to the old stone bridge.",
   "The example concerns old stone bridges.",
   "The example is about bridges.",
+  "The example was about bridges.",
+  "The example is the story of the old stone bridge.",
+  ...["shows", "means", "describes", "explains", "illustrates", "represents", "stands for", "deals with"].map((verb) => `The example ${verb} the old stone bridge.`),
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -893,6 +900,10 @@ const roadLines = packedPrevious.slice();
 roadLines[45] = `The stone road concerns the old bridge. ${longPad}`;
 const roadAttach = globalThis.TingyiTranslate.planContextRequests(roadLines, "They walked the stone road.", 12000).find((plan) => plan.omittedAttach);
 assert(roadAttach && roadAttach.text === "They walked the stone road (the stone road concerns the old bridge).", roadAttach && roadAttach.text);
+const routeLines = packedPrevious.slice();
+routeLines[45] = `The stone road is the old trade route. ${longPad}`;
+const routeAttach = globalThis.TingyiTranslate.planContextRequests(routeLines, "They walked the stone road.", 12000).find((plan) => plan.omittedAttach);
+assert(routeAttach && routeAttach.text === "They walked the stone road (the stone road is the old trade route).", routeAttach && routeAttach.text);
 for (const [fact, line] of [
   ["The example is blue.", "Students remember the example."],
   ["The example was printed on the last page of the notebook.", "Students remember the example."],
