@@ -576,6 +576,8 @@ for (const [line, expected] of [
   ["The same vessel is ready.", "The same vessel that the lecturer names the vessel Mira is ready."],
   ["The named vessel is ready.", "The named vessel that the lecturer names the vessel Mira is ready."],
   ["The vessel's deck is wet.", "The deck of the vessel that the lecturer names the vessel Mira is wet."],
+  ["The same vessel's deck is wet.", "The deck of the same vessel that the lecturer names the vessel Mira is wet."],
+  ["The named vessel's deck is wet.", "The deck of the named vessel that the lecturer names the vessel Mira is wet."],
   ["After lunch the same vessel leaves.", "After lunch the same vessel that the lecturer names the vessel Mira leaves."],
 ]) {
   const attach = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).find((plan) => plan.omittedAttach);
@@ -585,6 +587,7 @@ for (const line of ["The other vessel is ready.", "The new vessel is ready.", "O
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 }
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The deck is wet.", 12000).some((plan) => plan.omittedAttach), "deck stays without a part link");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "Mira's cabin is small.", 12000).some((plan) => plan.omittedAttach), "name possessive stays");
 for (const line of [
   "Once named, the crew sits.",
   "A child named, the crew sits.",
@@ -628,7 +631,9 @@ const harborPacked = harborPlans.find((plan) => plan.carriesCurrent && plan.omit
 assert(harborPacked.omittedIndexes.includes(40) && !harborPacked.originalIndexes.includes(40), harborPacked.omittedIndexes.join(","));
 assert(harborPacked.originalIndexes.includes(41), "bridge sentence stays packed");
 const harborAttach = harborPlans.find((plan) => plan.omittedAttach);
-assert(harborAttach && harborAttach.text.includes("names the vessel") && harborAttach.text.includes("is quiet."), harborAttach && harborAttach.text);
+assert(harborAttach && harborAttach.text === "The harbor that the vessel that the lecturer names the vessel Mira sails toward is quiet.", harborAttach && harborAttach.text);
+const quietHarbor = globalThis.TingyiTranslate.planContextRequests(harborLines, "The quiet harbor is still.", 12000).find((plan) => plan.omittedAttach);
+assert(quietHarbor && quietHarbor.text === "The quiet harbor that the vessel that the lecturer names the vessel Mira sails toward is still.", quietHarbor && quietHarbor.text);
 const harborFinal = await globalThis.TingyiTranslate.translateLines(["The harbor is quiet."], {
   source: "en",
   target: "zh-CN",
