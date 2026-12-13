@@ -634,6 +634,18 @@ const harborAttach = harborPlans.find((plan) => plan.omittedAttach);
 assert(harborAttach && harborAttach.text === "The harbor that the vessel that the lecturer names the vessel Mira sails toward is quiet.", harborAttach && harborAttach.text);
 const quietHarbor = globalThis.TingyiTranslate.planContextRequests(harborLines, "The quiet harbor is still.", 12000).find((plan) => plan.omittedAttach);
 assert(quietHarbor && quietHarbor.text === "The quiet harbor that the vessel that the lecturer names the vessel Mira sails toward is still.", quietHarbor && quietHarbor.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(harborLines, "The very old quiet harbor is still.", 12000).some((plan) => plan.omittedAttach), "three modifiers stay");
+const towardMarket = packedPrevious.slice();
+towardMarket[41] = "The vessel sails toward the market.";
+assert(!globalThis.TingyiTranslate.planContextRequests(towardMarket, "The quiet market is closed.", 12000).some((plan) => plan.omittedAttach), "toward the market stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(towardMarket, "The market is closed.", 12000).some((plan) => plan.omittedAttach), "market stays");
+const omittedSail = packedPrevious.slice();
+omittedSail[45] = `The vessel sails toward the harbor. ${"Detail stays in the original wording. ".repeat(800)}`;
+const omittedHarborPlans = globalThis.TingyiTranslate.planContextRequests(omittedSail, "The quiet harbor is still.", 12000);
+const omittedHarborPacked = omittedHarborPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(omittedHarborPacked.omittedIndexes.includes(45), "long sailing sentence is omitted");
+const omittedHarbor = omittedHarborPlans.find((plan) => plan.omittedAttach);
+assert(omittedHarbor && omittedHarbor.text === "The quiet harbor that the vessel that the lecturer names the vessel Mira sails toward is still.", omittedHarbor && omittedHarbor.text);
 const harborFinal = await globalThis.TingyiTranslate.translateLines(["The harbor is quiet."], {
   source: "en",
   target: "zh-CN",
