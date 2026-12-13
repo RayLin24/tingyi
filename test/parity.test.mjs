@@ -781,6 +781,9 @@ assert(timeFinal[0] === "ORIGINAL", timeFinal[0]);
 for (const fact of [
   "The carriage has a window seat.",
   "The shop has a window display.",
+  "The carriage keeps a window seat.",
+  "The shop holds a window display.",
+  "The carriage keeps a window seat reserved.",
   "There is a short window of opportunity.",
 ]) {
   const lines = packedPrevious.slice();
