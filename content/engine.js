@@ -629,17 +629,20 @@
           responseTail: info.responseTail || "",
           sentTail: info.sentTail || "",
           omittedResolve: Boolean(info.omittedResolve),
+          omittedAttach: Boolean(info.omittedAttach),
+          englishRewritten: Boolean(info.englishRewritten),
           resolveIndex: info.resolveIndex ?? null,
           resolveSource: info.resolveSource || "",
           resolveBefore: info.resolveBefore || "",
           reason: info.reason || "",
         }),
       });
-      const packed = log.find((row) => !row.omittedSlice && !row.omittedProse && !row.omittedProseBase && !row.control && !row.omittedResolve && row.packedIndexes?.length) || {};
+      const packed = log.find((row) => !row.omittedSlice && !row.omittedProse && !row.omittedProseBase && !row.control && !row.omittedResolve && !row.omittedAttach && row.packedIndexes?.length) || {};
       const omittedRequest = log.find((row) => row.omittedSlice) || {};
       const proseRequest = log.find((row) => row.omittedProse) || {};
       const control = log.find((row) => row.control) || {};
       const resolveRequest = log.find((row) => row.omittedResolve) || {};
+      const attachRequest = log.find((row) => row.omittedAttach) || {};
       const omittedIndexes = packed.omittedIndexes || [];
       const packedIndexes = packed.packedIndexes || [];
       const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
@@ -719,7 +722,7 @@
         definingInPackedRequest: packedIndexes.includes(40),
         definingInOmittedRequest: (omittedRequest.packedIndexes || []).includes(40),
         requests: log.map((row) => ({
-          role: row.omittedResolve ? "omitted-resolve" : row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
+          role: row.omittedAttach ? "omitted-attach" : row.omittedResolve ? "omitted-resolve" : row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
           indexes: row.packedIndexes,
           omittedIndexes: row.omittedIndexes,
           chars: row.chars,
@@ -742,15 +745,28 @@
           currentSentenceTranslation: proseRequest.currentLineTranslation || "",
         },
         chromeTranslator,
-        finalFrom: resolveRequest.usedForCurrent && finalTranslation === resolveRequest.currentLineTranslation
-          ? "omitted-resolve-request"
-          : "packed-current-request",
+        rewrittenEnglish: Boolean(attachRequest.englishRewritten),
+        rewrittenText: attachRequest.sentCurrent || "",
+        finalFrom: attachRequest.usedForCurrent && finalTranslation === attachRequest.currentLineTranslation
+          ? "omitted-attach-request"
+          : resolveRequest.usedForCurrent && finalTranslation === resolveRequest.currentLineTranslation
+            ? "omitted-resolve-request"
+            : "packed-current-request",
         omittedOriginalParticipated: false,
         reason: "",
       };
-      report.reason = resolveRequest.usedForCurrent
-        ? `解析前是「${report.currentBefore}」，解析后是「${report.currentAfter}」。这是把开头指代换成省略原文里的名字，再翻译换过的句子。省略原文没有进入当前句译文，不能标成省略原文已经参与。`
-        : "最终译文没有使用省略原文，不能标成省略原文已经参与当前句。";
+      const attachedChinese = attachRequest.currentLineTranslation || "";
+      const nameOnlyChinese = resolveRequest.currentLineTranslation || "";
+      const keepsPoint = /要点|重点/.test(finalTranslation);
+      const moreThanName = Boolean(attachedChinese) && attachedChinese !== nameOnlyChinese && finalTranslation === attachedChinese;
+      report.omittedOriginalParticipated = Boolean(
+        report.finalFrom === "omitted-attach-request"
+        && keepsPoint
+        && moreThanName
+      );
+      report.reason = report.omittedOriginalParticipated
+        ? `先把省略原文序号 ${attachRequest.resolveIndex} 的那句话接到当前句，英文改写成「${attachRequest.sentCurrent}」，再免费翻译。最终中文是「${finalTranslation}」。不是只把开头换成名字。`
+        : "最终译文没有同时保留当前句的意思并带上省略原文那句话的内容，不能标成省略原文已经参与。";
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
     };

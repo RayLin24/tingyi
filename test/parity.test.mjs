@@ -420,6 +420,35 @@ const repeatedRemark = [
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That remark is the point of this line.", repeatedRemark).text === "That remark is the point of this line.", "leave a repeated remark");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That road is long.", 12000).some((plan) => plan.omittedResolve), "road does not open a resolve request");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That lecture is long.", 12000).some((plan) => plan.omittedResolve), "lecture does not open a resolve request");
+const attachedRemark = globalThis.TingyiTranslate.attachReferredContent("That remark is the point of this line.", definingOnly);
+assert(attachedRemark.attached && attachedRemark.rewritten, "remark attaches the sentence");
+assert(attachedRemark.text === "The remark that the lecturer names the vessel Mira is the point of this line.", attachedRemark.text);
+assert(attachedRemark.text.endsWith("is the point of this line."), attachedRemark.text);
+assert(globalThis.TingyiTranslate.attachReferredContent("That road is long.", definingOnly).text === "That road is long.", "road stays");
+assert(globalThis.TingyiTranslate.attachReferredContent("That lecture is long.", definingOnly).text === "That lecture is long.", "lecture stays");
+assert(globalThis.TingyiTranslate.attachReferredContent("That point is important.", definingOnly).text === "That point is important.", "point stays");
+const attachedLumen = globalThis.TingyiTranslate.attachReferredContent("That remark is the point of this line.", [
+  { index: 3, text: "The guide names the river Lumen." },
+]);
+assert(attachedLumen.text === "The remark that the guide names the river Lumen is the point of this line.", attachedLumen.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point does not attach");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That road is long.", 12000).some((plan) => plan.omittedAttach), "road does not attach");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That lecture is long.", 12000).some((plan) => plan.omittedAttach), "lecture does not attach");
+const attachPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That remark is the point of this line.", 12000)
+  .find((plan) => plan.omittedAttach);
+assert(attachPlan && attachPlan.englishRewritten && attachPlan.nameSource === "omitted-original", "attach plan");
+assert(attachPlan.text.includes("is the point of this line.") && attachPlan.text.includes("names the vessel"), attachPlan.text);
+const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That remark is the point of this line."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: packedPrevious.join("\n"),
+  translateText: async (text) => (
+    text.includes("The remark that") && text.includes("is the point of this line")
+      ? "讲师将这艘船命名为米拉的言论是这句话的重点。"
+      : "米拉是这条线的点。"
+  ),
+});
+assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
