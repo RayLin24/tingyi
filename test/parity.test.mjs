@@ -1488,6 +1488,17 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const stoppedThen = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stopped then.", 12000).find((plan) => plan.omittedAttach);
+assert(stoppedThen && stoppedThen.text === "The lecturer names the vessel Mira, then the lecturer stopped.", stoppedThen && stoppedThen.text);
+for (const line of ["The lecturer stopped then yesterday.", "Then the lecturer stopped.", "The weather is cold then.", "The sky is clear then.", "The market is closed then.", "The crew waits then.", "That point is important then.", "The lesson is long then.", "That point is important.", "The weather is cold.", "The lecturer continues.", "Students remember the example.", "The crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /then the lecturer stopped/.test(plan.text)), line);
+}
+const thenAndLate = shortNaming.slice();
+thenAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(thenAndLate, "The lecturer stopped then.", 12000).some((plan) => plan.omittedAttach && /then the lecturer stopped/.test(plan.text)), "then stays with two lecturer clauses");
+const thenLateOnly = shortNaming.slice();
+thenLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(thenLateOnly, "The lecturer stopped then.", 12000).some((plan) => plan.omittedAttach), "late does not fill then");
 const asFollows = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer spoke as follows.", 12000).find((plan) => plan.omittedAttach);
 assert(asFollows && asFollows.text === "The lecturer spoke: the lecturer names the vessel Mira.", asFollows && asFollows.text);
 for (const line of ["The lecturer spoke as follows yesterday.", "The weather is cold as follows.", "The sky is clear as follows.", "The market is closed as follows.", "The crew waits as follows.", "That point is important as follows.", "That point is important.", "The weather is cold.", "The lecturer continues.", "Students remember the example.", "The crew waits."]) {
