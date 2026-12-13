@@ -412,7 +412,7 @@ assert(globalThis.TingyiTranslate.resolveFromOmitted("That lecture is long.", de
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That point is important.", definingOnly).text === "That point is important.", "leave point");
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That river is long.", [
   { index: 3, text: "The guide names the river Lumen." },
-]).text === "Lumen is long.", "named head still resolves");
+]).text === "That river is long.", "that plus named head stays");
 const repeatedRemark = [
   { index: 3, text: "The guide names the river Lumen." },
   { index: 4, text: "Another remark follows the first remark." },
@@ -511,6 +511,15 @@ const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is cl
   translateText: async (text) => (text === "The sky is clear." ? "天空是晴朗的。" : "讲师命名了船。"),
 });
 assert(skyFinal[0] === "天空是晴朗的。", skyFinal[0]);
+for (const line of ["This vessel is ready.", "That vessel is ready.", "This vessel sails at dawn.", "That vessel waits."]) {
+  const final = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: packedPrevious.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(final[0] === "ORIGINAL", `${line} -> ${final[0]}`);
+}
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
