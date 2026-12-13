@@ -576,8 +576,11 @@ for (const [line, expected] of [
   ["The same vessel is ready.", "The same vessel that the lecturer names the vessel Mira is ready."],
   ["The named vessel is ready.", "The named vessel that the lecturer names the vessel Mira is ready."],
   ["The vessel's deck is wet.", "The deck of the vessel that the lecturer names the vessel Mira is wet."],
+  ["The vessel's upper deck is wet.", "The upper deck of the vessel that the lecturer names the vessel Mira is wet."],
   ["The same vessel's deck is wet.", "The deck of the same vessel that the lecturer names the vessel Mira is wet."],
+  ["The same vessel's upper deck is wet.", "The upper deck of the same vessel that the lecturer names the vessel Mira is wet."],
   ["The named vessel's deck is wet.", "The deck of the named vessel that the lecturer names the vessel Mira is wet."],
+  ["The vessel, which is ready, leaves.", "The vessel that the lecturer names the vessel Mira, which is ready, leaves."],
   ["After lunch the same vessel leaves.", "After lunch the same vessel that the lecturer names the vessel Mira leaves."],
 ]) {
   const attach = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).find((plan) => plan.omittedAttach);
@@ -588,6 +591,14 @@ for (const line of ["The other vessel is ready.", "The new vessel is ready.", "O
 }
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The deck is wet.", 12000).some((plan) => plan.omittedAttach), "deck stays without a part link");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "Mira's cabin is small.", 12000).some((plan) => plan.omittedAttach), "name possessive stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "What the lecturer names is ready.", 12000).some((plan) => plan.omittedAttach), "packed naming is not a gap");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "What the baby named is cute.", 12000).some((plan) => plan.omittedAttach), "named gap stays");
+const omittedNaming = packedPrevious.slice();
+omittedNaming[40] = `The lecturer names the vessel Mira. ${"Detail stays in the original wording. ".repeat(800)}`;
+const namingGap = globalThis.TingyiTranslate.planContextRequests(omittedNaming, "What the lecturer names is ready.", 12000).find((plan) => plan.omittedAttach);
+assert(namingGap && namingGap.text === "The vessel that the lecturer names the vessel Mira is ready." && namingGap.name === "Mira", namingGap && namingGap.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(omittedNaming, "What the baby named is cute.", 12000).some((plan) => plan.omittedAttach), "baby named stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(omittedNaming, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside omitted naming");
 for (const line of [
   "Once named, the crew sits.",
   "A child named, the crew sits.",
