@@ -742,6 +742,38 @@ const namedWindow = packedPrevious.slice();
 namedWindow[40] = `The lecturer names the window Mira. ${filler}`;
 const namedWindowAttach = globalThis.TingyiTranslate.planContextRequests(namedWindow, "The window is open.", 12000).find((plan) => plan.omittedAttach);
 assert(namedWindowAttach && namedWindowAttach.text === "The window that the lecturer names the window Mira is open.", namedWindowAttach && namedWindowAttach.text);
+for (const [fact, expected] of [
+  ["The classroom keeps a window.", "The window (the classroom keeps a window) is open."],
+  ["There is a tall window in the classroom.", "The window (there is a tall window in the classroom) is open."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const plans = globalThis.TingyiTranslate.planContextRequests(lines, "The window is open.", 12000);
+  const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+  assert(packed.omittedIndexes.includes(45), fact);
+  const attach = plans.find((plan) => plan.omittedAttach);
+  assert(attach && attach.text === expected, attach && attach.text);
+  const stayed = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: lines.join("\n"),
+    translateText: async (text) => (text === expected ? "ATTACHED" : "ORIGINAL"),
+  });
+  assert(stayed[0] === "ATTACHED", `${fact} -> ${stayed[0]}`);
+}
+const timeWindow = packedPrevious.slice();
+timeWindow[45] = `The lecture has a long window of time. ${longPad}`;
+const timePlans = globalThis.TingyiTranslate.planContextRequests(timeWindow, "The window is open.", 12000);
+const timePacked = timePlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(timePacked.omittedIndexes.includes(45), "time window stays omitted");
+assert(!timePlans.some((plan) => plan.omittedAttach), "window of time does not attach");
+const timeFinal = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: timeWindow.join("\n"),
+  translateText: async (text) => (text === "The window is open." ? "ORIGINAL" : "REWRITTEN"),
+});
+assert(timeFinal[0] === "ORIGINAL", timeFinal[0]);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
