@@ -981,6 +981,12 @@ const examplePacked = examplePlans.find((plan) => plan.carriesCurrent && plan.om
 assert(examplePacked.omittedIndexes.includes(45), examplePacked.omittedIndexes.join(","));
 const exampleAttach = examplePlans.find((plan) => plan.omittedAttach);
 assert(exampleAttach && exampleAttach.text === "Students remember the example (the example concerns the old stone bridge).", exampleAttach && exampleAttach.text);
+const mentionedExample = packedPrevious.slice();
+mentionedExample[45] = `The example marks the old stone tower. ${longPad}`;
+const mentionedAttach = globalThis.TingyiTranslate.planContextRequests(mentionedExample, "As mentioned, the example is useful.", 12000).find((plan) => plan.omittedAttach);
+assert(mentionedAttach && mentionedAttach.text === "As mentioned, the example (the example marks the old stone tower) is useful.", mentionedAttach && mentionedAttach.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(mentionedExample, "As mentioned, the weather changed.", 12000).some((plan) => plan.omittedAttach), "as mentioned weather stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(mentionedExample, "As mentioned, the crew waits.", 12000).some((plan) => plan.omittedAttach), "as mentioned crew stays");
 const exampleFinal = await globalThis.TingyiTranslate.translateLines(["Students remember the example."], {
   source: "en",
   target: "zh-CN",
