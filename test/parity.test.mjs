@@ -1512,6 +1512,17 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const didSame = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer did the same.", 12000).find((plan) => plan.omittedAttach);
+assert(didSame && didSame.text === "The lecturer did the same (The lecturer names the vessel Mira).", didSame && didSame.text);
+for (const line of ["The lecturer did the same yesterday.", "The lecturer did the same thing.", "The lecturer does the same.", "The lecturer did so.", "The lecturer continues.", "The market is closed.", "The lesson is long.", "The crew is ready.", "The students are ready.", "That point is important.", "This vessel is ready.", "That vessel is ready.", "The weather is cold.", "The sky is clear."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /did the same \(The lecturer/.test(plan.text)), line);
+}
+const sameAndLate = shortNaming.slice();
+sameAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(sameAndLate, "The lecturer did the same.", 12000).some((plan) => plan.omittedAttach), "did the same stays with two lecturer clauses");
+const sameLateOnly = shortNaming.slice();
+sameLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(sameLateOnly, "The lecturer did the same.", 12000).some((plan) => plan.omittedAttach), "late does not fill did the same");
 const copulaReady = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer is ready.", 12000).find((plan) => plan.omittedAttach);
 assert(copulaReady && copulaReady.text === "The lecturer that names the vessel Mira is ready.", copulaReady && copulaReady.text);
 for (const line of ["The lecturers are ready.", "The old lecturer is ready.", "The lecturer is ready as well.", "The lecturer is ready then.", "And the lecturer is ready.", "The lecturer continues.", "The lecturer stopped.", "The lecturer waits.", "The weather is cold.", "The sky is clear.", "The market is closed.", "The lesson is long.", "The crew is ready.", "That point is important.", "This vessel is ready.", "That vessel is ready.", "The naming is important.", "It is a nice day."]) {
