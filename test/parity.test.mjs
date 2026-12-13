@@ -1490,8 +1490,10 @@ twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
 const stoppedThen = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stopped then.", 12000).find((plan) => plan.omittedAttach);
 assert(stoppedThen && stoppedThen.text === "The lecturer names the vessel Mira, then the lecturer stopped.", stoppedThen && stoppedThen.text);
-for (const line of ["The lecturer stopped then yesterday.", "Then the lecturer stopped.", "The weather is cold then.", "The sky is clear then.", "The market is closed then.", "The crew waits then.", "That point is important then.", "The lesson is long then.", "That point is important.", "The weather is cold.", "The lecturer continues.", "Students remember the example.", "The crew waits."]) {
-  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /then the lecturer stopped/.test(plan.text)), line);
+const continuesThen = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer continues then.", 12000).find((plan) => plan.omittedAttach);
+assert(continuesThen && continuesThen.text === "The lecturer names the vessel Mira, then the lecturer continues.", continuesThen && continuesThen.text);
+for (const line of ["The lecturer stopped then yesterday.", "Then the lecturer stopped.", "The lecturer then stopped.", "The weather is cold then.", "The sky is clear then.", "The market is closed then.", "The crew waits then.", "That point is important then.", "The lesson is long then.", "The lecturer stopped and then.", "The lecturer stopped back then.", "The lecturer stopped by then.", "The lecturer waited until then.", "The lecturer waited since then.", "The lecturer stopped even then.", "The lecturer stopped just then.", "The lecturer stopped right then.", "The lecturer stopped only then.", "The lecturer stopped, then.", "That point is important.", "The weather is cold.", "The lecturer continues.", "Students remember the example.", "The crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /then the lecturer/.test(plan.text)), line);
 }
 const thenAndLate = shortNaming.slice();
 thenAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
