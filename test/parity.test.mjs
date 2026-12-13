@@ -944,6 +944,9 @@ for (const fact of [
   "The example serves as the old stone door.",
   "The example points to the old stone door.",
   "The example summarizes the attendance sheet.",
+  "The example marks the pale marble tower.",
+  "The example points to the pale marble tower.",
+  "The example summarizes the pale marble tower.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -971,6 +974,31 @@ for (const [fact, line, expected] of [
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
   const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
+  assert(attach && attach.text === expected, attach && attach.text);
+}
+const bareFiller = "The lecture keeps talking about the lesson, the written note, and the afternoon light over the quiet hall. Detail stays in the original wording so this line stays long enough to cross the free request budget.";
+const barePrevious = Array.from({ length: 90 }, (_, index) => (
+  index === 40 ? `The lecturer names the vessel Mira. ${bareFiller}` : `Sentence ${String(index).padStart(3, "0")} ${bareFiller}`
+));
+for (const fact of [
+  "The example marks the old stone tower.",
+  "The example points to the old stone tower.",
+  "The example serves as the old stone tower.",
+  "The example demonstrates the old stone gate.",
+  "The example outlines the river market.",
+  "The example summarizes the old stone tower.",
+  "The example symbolizes the old stone tower.",
+  "The example marks the pale marble tower.",
+  "The example points to the pale marble tower.",
+  "The example summarizes the pale marble tower.",
+]) {
+  const lines = barePrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const plans = globalThis.TingyiTranslate.planContextRequests(lines, "Students remember the example.", 12000);
+  const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+  assert(packed.omittedIndexes.includes(45) && !/\b(?:old|stone|river)\b/i.test(bareFiller), "bare context");
+  const attach = plans.find((plan) => plan.omittedAttach);
+  const expected = `Students remember the example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}).`;
   assert(attach && attach.text === expected, attach && attach.text);
 }
 for (const [verb, line] of [
@@ -1076,6 +1104,11 @@ for (const [fact, line] of [
   ["The crew points to the old stone tower.", "Later the crew waits."],
   ["The crew serves as the old stone tower.", "Later the crew waits."],
   ["The crew refers back to the old stone tower.", "Later the crew waits."],
+  ["The example marks the old stone notebook.", "Students remember the example."],
+  ["The example points to the old stone lamp.", "Students remember the example."],
+  ["The example serves as the old stone bench.", "Students remember the example."],
+  ["The example proves the old stone formula.", "Students remember the example."],
+  ["The example highlights the old stone corner.", "Students remember the example."],
   ["The example is painted as the old stone bridge.", "Students remember the example."],
   ["The example is written as the old stone bridge.", "Students remember the example."],
   ["The crew carries three heavy boxes.", "The crew waits."],
