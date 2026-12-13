@@ -608,48 +608,85 @@
         contextBefore: (previous || []).join("\n"),
         summarizeText: (text) => summarizeOmittedText(text),
         translateText: (text) => gtxTranslate(text, "en"),
+        readStatus: () => lastTranslateStatus,
         onContext: (info) => log.push({
           summary: info.omittedSummary || "",
           sentCurrent: info.boundCurrent || "",
           chars: info.chars,
-          httpStatus: lastTranslateStatus,
+          httpStatus: info.httpStatus || lastTranslateStatus,
           name: info.name || "",
           nameSource: info.nameSource || "",
           summaryInRequest: Boolean(info.summaryInRequest),
           summaryError: info.summaryError || "",
           omittedIndexes: info.omittedIndexes || [],
           packedIndexes: info.originalIndexes || [],
+          omittedSlice: Boolean(info.omittedSlice),
+          control: Boolean(info.control),
+          usedForCurrent: Boolean(info.usedForCurrent),
+          currentLineTranslation: info.currentLineTranslation || "",
+          responseTail: info.responseTail || "",
+          reason: info.reason || "",
         }),
       });
-      const info = log[0] || {};
-      const omittedIndexes = info.omittedIndexes || [];
-      const packedIndexes = info.packedIndexes || [];
+      const packed = log.find((row) => row.packedIndexes?.length && !row.omittedSlice && !row.control) || log[0] || {};
+      const omittedRequest = log.find((row) => row.omittedSlice) || {};
+      const control = log.find((row) => row.control) || {};
+      const omittedIndexes = packed.omittedIndexes || [];
+      const packedIndexes = packed.packedIndexes || [];
       const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
       const packedText = packedIndexes.map((index) => previous[index] || "").join("\n");
-      const summary = info.summary || "";
+      const summary = packed.summary || "";
       const named = (text) => {
         const match = String(text || "").match(/\b(?:called|named|names)\s+(?:the\s+\w+\s+)?([A-Z][a-z]{2,})\b/);
         return match && !/^(This|That|The)$/.test(match[1]) ? match[1] : "";
       };
-      const name = named(omittedText) || named(summary) || named(packedText) || info.name || "";
+      const name = named(omittedText) || named(summary) || named(packedText) || packed.name || "";
       const hasName = (text) => Boolean(name) && new RegExp(`\\b${name}\\b`).test(String(text || ""));
-      const sentCurrent = info.sentCurrent || current;
+      const sentCurrent = packed.sentCurrent || current;
+      const withoutOmitted = control.currentLineTranslation || "";
+      const withOmitted = omittedRequest.currentLineTranslation || "";
+      const omittedChangedTranslation = Boolean(withOmitted) && withOmitted !== withoutOmitted;
+      const finalTranslation = result[0] || "";
       const report = {
         summary,
         sentCurrent,
-        chars: info.chars || 0,
-        httpStatus: info.httpStatus || lastTranslateStatus,
-        translation: result[0] || "",
+        chars: packed.chars || 0,
+        httpStatus: packed.httpStatus || lastTranslateStatus,
+        translation: finalTranslation,
         name,
-        nameSource: info.nameSource || "",
+        nameSource: packed.nameSource || "",
         nameApplied: Boolean(name) && new RegExp(`\\b${name}\\b`).test(sentCurrent),
-        summaryInRequest: Boolean(info.summaryInRequest),
-        summaryError: info.summaryError || "",
+        summaryInRequest: Boolean(packed.summaryInRequest),
+        summaryError: packed.summaryError || "",
         omittedIndexes,
         packedIndexes,
         nameInOmitted: hasName(omittedText),
         nameInSummary: hasName(summary),
         nameInPacked: hasName(packedText),
+        definingIndex: omittedIndexes.includes(40) ? 40 : null,
+        definingInPackedRequest: packedIndexes.includes(40),
+        definingInOmittedRequest: (omittedRequest.packedIndexes || []).includes(40),
+        requests: log.map((row) => ({
+          role: row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
+          indexes: row.packedIndexes,
+          omittedIndexes: row.omittedIndexes,
+          chars: row.chars,
+          httpStatus: row.httpStatus,
+          usedForCurrent: row.usedForCurrent,
+          currentLineTranslation: row.currentLineTranslation,
+          responseTail: row.responseTail,
+          reason: row.reason,
+        })),
+        withoutOmittedTranslation: withoutOmitted,
+        withOmittedTranslation: withOmitted,
+        omittedChangedTranslation,
+        finalFrom: omittedChangedTranslation && finalTranslation === withOmitted
+          ? "omitted-original-request"
+          : "packed-current-request",
+        omittedOriginalParticipated: omittedChangedTranslation && finalTranslation === withOmitted,
+        reason: omittedChangedTranslation && finalTranslation === withOmitted
+          ? "省略原文和当前句在同一次免费请求里，当前句译文和不带这段原文时不同，最终译文用的是这一次的结果。"
+          : "省略原文已经和当前句放进另一次免费请求。当前句在这次请求里的译文，和不带这段原文时相同。免费接口按行翻译，旁边的原文没有改当前句。最终译文里的名字来自摘要替换，不是这段省略原文。不能标成省略原文已经参与当前句。",
       };
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;

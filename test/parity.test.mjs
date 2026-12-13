@@ -110,7 +110,8 @@ const packedSame = packContext(["alpha", "beta", "gamma"], "Go.", 8000);
 assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"]), JSON.stringify(packedSame));
 const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
 const plans = planContextRequests(longContext, "Now the player starts.", 420);
-assert(plans.length === 1 && plans[0].carriesCurrent, JSON.stringify(plans.map((plan) => plan.earliestIndex)));
+assert(plans[0].carriesCurrent && !plans[0].omittedSlice, JSON.stringify(plans.map((plan) => plan.earliestIndex)));
+assert(plans.some((plan) => plan.omittedSlice && plan.text.endsWith("Now the player starts.")), "omitted lines go out with the current sentence");
 assert(plans[0].chars <= 420 && plans[0].chars === plans[0].text.length, String(plans[0].chars));
 assert(plans[0].originalIndexes.includes(0) && plans[0].originalIndexes.includes(39), plans[0].originalIndexes.join(","));
 assert(plans[0].omittedIndexes.length > 0, "some lines cannot share the one free request");
@@ -142,10 +143,12 @@ const logged = await translateLines(["Current sentence."], {
     originalIndexes: info.originalIndexes,
     carriesCurrent: info.carriesCurrent,
     usedForCurrent: info.usedForCurrent,
+    omittedSlice: info.omittedSlice,
   }),
 });
 assert(logged[0] === "译:Current sentence.", logged[0]);
-assert(contextLog.length === 1, JSON.stringify(contextLog));
+assert(contextLog.length > 1, JSON.stringify(contextLog));
+assert(contextLog.some((row) => row.omittedSlice), JSON.stringify(contextLog));
 assert(contextLog.some((row) => row.earliestIndex === 0 && row.verbatim === true && row.carriesCurrent), JSON.stringify(contextLog));
 assert(contextLog.every((row) => row.chars <= 500 && typeof row.verbatim === "boolean"), JSON.stringify(contextLog));
 assert(contextLog.some((row) => row.usedForCurrent && row.originalIndexes.includes(0) && row.originalIndexes.includes(39)), JSON.stringify(contextLog));
@@ -383,6 +386,12 @@ const packedPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious
   .find((plan) => plan.carriesCurrent);
 assert(packedPlan.omittedIndexes.includes(40), `omitted ${packedPlan.omittedIndexes.slice(0, 8).join(",")}`);
 assert(!packedPlan.originalIndexes.includes(40), "definition was packed");
+const omittedPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That remark is the point of this line.", 12000)
+  .find((plan) => plan.omittedSlice);
+assert(omittedPlan.originalIndexes.includes(40) && omittedPlan.originalIndexes.includes(27) && omittedPlan.originalIndexes.includes(63), omittedPlan.originalIndexes.join(","));
+assert(omittedPlan.text.includes("names the vessel Mira") && omittedPlan.text.endsWith("That remark is the point of this line."), omittedPlan.text.slice(-80));
+assert(omittedPlan.chars <= 12000, String(omittedPlan.chars));
+assert(!packedPlan.text.includes("names the vessel Mira"), "defining sentence stayed out of the packed request");
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
