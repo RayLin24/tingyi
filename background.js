@@ -87,7 +87,7 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 restoreAllowed();
 
-function transcribeOffscreen(audio) {
+function transcribeOffscreen(audio, language) {
   return ensureOffscreen().then(async () => {
     let result = null;
     for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -95,6 +95,7 @@ function transcribeOffscreen(audio) {
         result = await chrome.runtime.sendMessage({
           type: "asr-offscreen",
           audio,
+          language: language || "",
         });
       } catch (error) {
         result = { ok: false, error: error?.message || String(error) };
@@ -110,7 +111,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "tingyi-asr") return;
   port.onMessage.addListener((message) => {
     if (message?.type !== "asr-transcribe") return;
-    transcribeOffscreen(message.audio)
+    transcribeOffscreen(message.audio, message.language)
       .then((result) => {
         try { port.postMessage(result); } catch { /* the page already moved on */ }
       })
@@ -126,7 +127,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message?.type === "asr-transcribe") {
-    transcribeOffscreen(message.audio)
+    transcribeOffscreen(message.audio, message.language)
       .then((result) => sendResponse(result))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;

@@ -43,6 +43,8 @@
       segments: [],
       cache: new Map(),
       memory: new Map(),
+      sentContext: new Set(),
+      contextLog: [],
       sourceLang: "",
       skipTranslation: false,
       mode: "idle",
@@ -467,9 +469,21 @@
     async function gtxTranslate(text, sourceLang) {
       const source = root.TingyiLang.gtxCode(sourceLang || "auto");
       const target = root.TingyiLang.gtxCode(state.settings.targetLang);
-      const url = "https://translate.googleapis.com/translate_a/single?client=gtx"
-        + `&sl=${encodeURIComponent(source)}&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(text)}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const query = `client=gtx&sl=${encodeURIComponent(source)}&tl=${encodeURIComponent(target)}&dt=t`;
+      const endpoint = `https://translate.googleapis.com/translate_a/single?${query}`;
+      // A long sentence list makes the GET URL exceed what the public endpoint accepts.
+      // The same text in a form body is still the free endpoint.
+      const attempt = () => fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `q=${encodeURIComponent(text)}`,
+        signal: AbortSignal.timeout(8000),
+      });
+      let response = await attempt();
+      if (response.status === 429) {
+        await wait(1500);
+        response = await attempt();
+      }
       if (!response.ok) throw new Error("翻译失败");
       const payload = await response.json();
       const value = (payload[0] || []).map((part) => part[0]).join("");
@@ -511,11 +525,11 @@
       for (let cursor = Math.max(0, index - 2); cursor < Math.min(state.segments.length, index + 3); cursor += 1) {
         if (!state.memory.has(memKey(state.segments[cursor].text))) indexes.push(cursor);
       }
-      const contextLines = [];
+      const contextEntries = [];
       if (indexes.length) {
         for (let cursor = 0; cursor < indexes[0]; cursor += 1) {
           const text = String(state.segments[cursor]?.text || "").trim();
-          if (text) contextLines.push(text);
+          if (text) contextEntries.push({ index: cursor, text });
         }
       }
       let failed = false;
@@ -525,7 +539,9 @@
         glossary: state.settings.glossary,
         cache: state.memory,
         batchSize: 5,
-        contextBefore: contextLines.join("\n"),
+        contextEntries,
+        lineIndexes: indexes,
+        sentContext: state.sentContext,
         translateText: (text) => translateText(text, state.sourceLang),
         onError: () => { failed = true; },
         onContext: (info) => noteContext(info),
@@ -618,26 +634,27 @@
     }
 
     function noteContext(info) {
-      const sent = String(info?.sent || "");
-      state.lastContext = {
-        chars: sent.length,
-        budget: info?.budget || 0,
-        carriedLines: info?.carriedLines || 0,
-        packedLines: info?.packedLines || 0,
-        returned: Boolean(info?.returned),
+      const row = {
+        chars: Number(info?.chars) || String(info?.sent || "").length,
+        verbatim: Boolean(info?.verbatim),
+        earliestIndex: Number.isInteger(info?.earliestIndex) ? info.earliestIndex : null,
+        carriesCurrent: Boolean(info?.carriesCurrent),
         ok: Boolean(info?.ok),
-        resultChars: Number(info?.resultChars) || 0,
-        preview: String(info?.preview || ""),
+        returned: Boolean(info?.returned),
         error: String(info?.error || ""),
-        sent,
+        reason: String(info?.reason || ""),
+        preview: String(info?.preview || "").slice(0, 180),
       };
+      state.contextLog.push(row);
+      if (state.contextLog.length > 80) state.contextLog.splice(0, state.contextLog.length - 80);
+      state.lastContext = row;
       let node = document.querySelector(".ty-context-trace");
       if (!node) {
         node = document.createElement("pre");
         node.className = "ty-context-trace";
         document.body.append(node);
       }
-      node.textContent = JSON.stringify(state.lastContext);
+      node.textContent = JSON.stringify(state.contextLog);
     }
 
     function publishDub(trace) {
@@ -890,6 +907,8 @@
       state.segments = [];
       state.cache = new Map();
       state.memory = new Map();
+      state.sentContext = new Set();
+      state.contextLog = [];
       state.playing = -1;
       state.finished = -1;
       state.starting = -1;
@@ -902,6 +921,8 @@
       state.lastDub = null;
       const trace = document.querySelector(".ty-dub-trace");
       if (trace) trace.textContent = "";
+      const contextTrace = document.querySelector(".ty-context-trace");
+      if (contextTrace) contextTrace.textContent = "";
     }
 
     async function loadVideo(key) {
@@ -1103,6 +1124,30 @@
       return translated.map((line) => root.TingyiNotes.stripMarkers(line).replace(/^[-*]\s*/, "").trim()).filter(Boolean);
     }
 
+    async function translateStudyFields(study) {
+      const target = state.settings?.targetLang || "zh-CN";
+      const source = state.sourceLang || "en";
+      if (!study?.ok || state.skipTranslation || root.TingyiLang.sameLanguage(source, target)) return;
+      const pieces = [study.overview];
+      study.chapters.forEach((chapter) => {
+        pieces.push(chapter.title);
+        chapter.bullets.forEach((bullet) => pieces.push(bullet));
+      });
+      const translated = await root.TingyiTranslate.translateLines(pieces, {
+        source,
+        target,
+        glossary: state.settings?.glossary,
+        translateText: (text) => translateText(text, source),
+      });
+      let cursor = 0;
+      const take = (fallback) => root.TingyiNotes.stripMarkers(translated[cursor++] || fallback);
+      study.overview = take(study.overview);
+      study.chapters.forEach((chapter) => {
+        chapter.title = take(chapter.title);
+        chapter.bullets = chapter.bullets.map((bullet) => take(bullet));
+      });
+    }
+
     async function currentStudy() {
       // Chapter buttons have to appear before a full-video translation returns.
       // Lines already dubbed use that wording. The rest stay on the caption text.
@@ -1119,6 +1164,7 @@
         wait(1200).then(() => ""),
       ]);
       if (!extra) {
+        await translateStudyFields(study);
         const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
         return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
       }

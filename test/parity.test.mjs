@@ -16,7 +16,7 @@ load("../lib/segment.js");
 const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
-const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext, videoDigest } = globalThis.TingyiTranslate;
+const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext, planContextRequests } = globalThis.TingyiTranslate;
 const { buildStudy, toMarkdown, isChatter, stripMarkers, toDocx, jpegPagesToPdf } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
@@ -33,7 +33,9 @@ assert(counts.voices >= 300, `voices ${counts.voices}`);
 assert(counts.locales >= 140, `locales ${counts.locales}`);
 const japanese = byCode("ja-JP");
 assert(labelOf("ja-JP") === "日本語", japanese.label);
+assert(japanese.voices.length === 2, `ja voices ${japanese.voices.length}`);
 assert(japanese.voices.some((voice) => voice.name === "七海" && voice.gender === "female"), "nanami");
+assert(japanese.voices.some((voice) => voice.id === "ja-JP-KeitaNeural" && voice.name === "圭太"), "keita");
 assert(byCode("es-MX").voices.some((voice) => voice.name === "Jorge" && voice.gender === "male"), "jorge");
 assert(voiceFor({ targetLang: "ja-JP", gender: "female", voice: "" }) === "ja-JP-NanamiNeural", "default nanami");
 
@@ -99,21 +101,76 @@ assert(wide.length === 6 && wide[5] === "Earlier line 5.", JSON.stringify(wide))
 const packedSame = packContext(["alpha", "beta", "gamma"], "Go.", 8000);
 assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"]), JSON.stringify(packedSame));
 const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
-const packed = packContext(longContext, "Now the player starts.", 420);
-assert(packed.length > 1 && packed[0].includes(";") && packed[0].includes("Sentence 0"), JSON.stringify(packed[0]));
-assert(/Sentence (1[0-9]|2[0-9])/.test(packed[0]), packed[0]);
-assert(packed[packed.length - 1].includes("Sentence 39"), packed[packed.length - 1]);
-assert(packed.join("\n").length + 1 + "Now the player starts.".length <= 420, String(packed.join("\n").length));
-const digest = videoDigest(longContext, 180);
-assert(digest.includes("Sentence 0") && digest.includes("Sentence 39"), digest);
-assert(/Sentence (19|20)/.test(digest), digest);
+const plans = planContextRequests(longContext, "Now the player starts.", 420);
+assert(plans.length > 1, `plans ${plans.length}`);
+assert(plans.every((plan) => plan.chars <= 420 && plan.chars === plan.text.length), plans.map((plan) => plan.chars).join(","));
+const openingPlan = plans.find((plan) => plan.earliestIndex === 0 && plan.verbatim);
+assert(openingPlan && openingPlan.text.includes(longContext[0]) && !openingPlan.text.includes(";"), openingPlan?.text.slice(0, 120));
+const currentPlan = plans.find((plan) => plan.carriesCurrent);
+assert(currentPlan.verbatim && currentPlan.text.startsWith(longContext[0]) && currentPlan.text.endsWith("Now the player starts."), currentPlan.text.slice(0, 80));
+assert(currentPlan.text.includes(longContext[39]), "latest sentence stays whole");
+const covered = new Set();
+plans.forEach((plan) => {
+  plan.text.split("\n").forEach((line) => {
+    const match = /^Sentence (\d+)/.exec(line);
+    if (match) covered.add(Number(match[1]));
+  });
+});
+assert(covered.size === 40, `covered ${[...covered].sort((a, b) => a - b).join(",")}`);
+assert(!plans.some((plan) => plan.text.includes("Terms:") || plan.text.includes(";")), "no digest");
 const marked = longContext.map((line, index) => (index === 19 ? "ZYMOSCOPE marks the middle of the lecture." : line));
-const markedDigest = videoDigest(marked, 220);
-assert(markedDigest.includes("ZYMOSCOPE") && markedDigest.includes("Sentence 0"), markedDigest);
+const markedPlans = planContextRequests(marked, "Now.", 500);
+const markedText = markedPlans.map((plan) => plan.text).join("\n");
+assert(markedText.includes("ZYMOSCOPE marks the middle of the lecture."), markedText.slice(0, 240));
+assert(markedPlans.some((plan) => plan.earliestIndex === 0 && plan.verbatim && plan.text.includes(marked[0])), "marked opening");
 const buried = Array.from({ length: 80 }, (_, index) => `Filler sentence ${index} describes the river bridge market and the old stone road.`);
 [10, 20, 30].forEach((index) => { buried[index] = `ZYMOSCOPE marks point ${index} in the middle of the whole lecture.`; });
-const buriedDigest = videoDigest(buried, 500);
-assert(/zymoscope/i.test(buriedDigest), buriedDigest);
+const buriedPlans = planContextRequests(buried, "Now.", 700);
+const buriedText = buriedPlans.map((plan) => plan.text).join("\n");
+assert(buriedText.includes("ZYMOSCOPE marks point 10 in the middle of the whole lecture."), buriedText.slice(0, 300));
+assert(buriedPlans.every((plan) => plan.chars <= 700), buriedPlans.map((plan) => plan.chars).join(","));
+const contextLog = [];
+const logged = await translateLines(["Current sentence."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: longContext.join("\n"),
+  contextBudget: 500,
+  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+  onContext: (info) => contextLog.push({
+    chars: info.chars,
+    verbatim: info.verbatim,
+    earliestIndex: info.earliestIndex,
+    carriesCurrent: info.carriesCurrent,
+  }),
+});
+assert(logged[0] === "译:Current sentence.", logged[0]);
+assert(contextLog.length > 1, JSON.stringify(contextLog));
+assert(contextLog.some((row) => row.earliestIndex === 0 && row.verbatim === true), JSON.stringify(contextLog));
+assert(contextLog.every((row) => row.chars <= 500 && typeof row.verbatim === "boolean"), JSON.stringify(contextLog));
+const sentContext = new Set();
+await translateLines(["Current sentence."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: longContext.join("\n"),
+  contextBudget: 500,
+  sentContext,
+  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+});
+const secondLog = [];
+await translateLines(["Next sentence."], {
+  source: "en",
+  target: "zh-CN",
+  glossary: [],
+  contextBefore: longContext.join("\n"),
+  contextBudget: 500,
+  sentContext,
+  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+  onContext: (info) => secondLog.push(info),
+});
+assert(secondLog.some((row) => row.carriesCurrent && row.earliestIndex === 0 && row.verbatim), JSON.stringify(secondLog.map((row) => row.earliestIndex)));
+assert(secondLog.filter((row) => !row.carriesCurrent).length < contextLog.filter((row) => !row.carriesCurrent).length, "middle is not resent in full");
 const seenContext = [];
 const withPlayer = await translateLines(["This is the Bilibili player."], {
   source: "en",
