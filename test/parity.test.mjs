@@ -449,11 +449,9 @@ const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That rem
   ),
 });
 assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
-["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day."].forEach((line) => {
+["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 });
-const skyNaming = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The sky is clear.", 12000).find((plan) => plan.omittedAttach);
-assert(skyNaming && skyNaming.text === "The sky is clear (the lecturer names the vessel Mira).", skyNaming && skyNaming.text);
 const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
 assert(globalThis.TingyiTranslate.attachItContent("It sails at dawn.", namingOnly).text === "It sails at dawn.", "unconfirmed sail stays");
@@ -497,15 +495,7 @@ for (const line of [
   "Then the students remember the example.",
 ]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
-  const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
-  const namingOmitted = Boolean(packed && packed.omittedIndexes.includes(40));
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。]\s*$/, "");
-  if (namingOmitted && !/^(?:that|this|it|as)\b/i.test(line)) {
-    assert(attach && attach.text === `${stem} (the lecturer names the vessel Mira).` && attach.name === "Mira", attach && attach.text);
-  } else {
-    assert(!attach, line);
-  }
+  assert(!plans.some((plan) => plan.omittedAttach), line);
   assert(globalThis.TingyiTranslate.resolveFromOmitted(line, [{ index: 40, text: "The lecturer names the vessel Mira." }]).text === line, line);
 }
 async function productSailFinal(lines) {
@@ -561,11 +551,9 @@ const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is cl
   source: "en",
   target: "zh-CN",
   contextBefore: packedPrevious.join("\n"),
-  translateText: async (text) => (
-    text === "The sky is clear (the lecturer names the vessel Mira)." ? "天空（讲师把船命名为米拉）是晴朗的。" : "天空是晴朗的。"
-  ),
+  translateText: async (text) => (text === "The sky is clear." ? "天空是晴朗的。" : "讲师命名了船。"),
 });
-assert(skyFinal[0] === "天空（讲师把船命名为米拉）是晴朗的。", skyFinal[0]);
+assert(skyFinal[0] === "天空是晴朗的。", skyFinal[0]);
 for (const line of ["This vessel is ready.", "That vessel is ready.", "This vessel sails at dawn.", "That vessel waits."]) {
   const final = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
@@ -595,17 +583,14 @@ const harborFinal = await globalThis.TingyiTranslate.translateLines(["The harbor
 });
 assert(harborFinal[0] === "港口（讲师把船命名为米拉）是安静的。", harborFinal[0]);
 for (const line of ["The sails are torn.", "Toward the end it fails."]) {
-  const plans = globalThis.TingyiTranslate.planContextRequests(harborLines, line, 12000);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。]\s*$/, "");
-  assert(attach && attach.text === `${stem} (the lecturer names the vessel Mira).` && !attach.text.includes("harbor"), attach && attach.text);
+  assert(!globalThis.TingyiTranslate.planContextRequests(harborLines, line, 12000).some((plan) => plan.omittedAttach), line);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
     target: "zh-CN",
     contextBefore: harborLines.join("\n"),
-    translateText: async (text) => (text === attach.text ? "NAMED" : "ORIGINAL"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
-  assert(stayed[0] === "NAMED", `${line} -> ${stayed[0]}`);
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
 const riverLines = packedPrevious.slice();
 riverLines[40] = "The lecturer names the vessel Mira. The lecture keeps talking about the market, the stone road, and the afternoon light over the old town. Detail stays in the original wording so this line stays long enough to cross the free request budget.";
@@ -613,15 +598,14 @@ riverLines[41] = "The vessel crosses the river.";
 const riverPlans = globalThis.TingyiTranslate.planContextRequests(riverLines, "The river is wide.", 12000);
 const riverPacked = riverPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
 assert(riverPacked.omittedIndexes.includes(40), riverPacked.omittedIndexes.join(","));
-const riverAttach = riverPlans.find((plan) => plan.omittedAttach);
-assert(riverAttach && riverAttach.text === "The river is wide (the lecturer names the vessel Mira)." && !riverAttach.text.includes("crosses"), riverAttach && riverAttach.text);
+assert(!riverPlans.some((plan) => plan.omittedAttach), "river does not attach");
 const riverFinal = await globalThis.TingyiTranslate.translateLines(["The river is wide."], {
   source: "en",
   target: "zh-CN",
   contextBefore: riverLines.join("\n"),
-  translateText: async (text) => (text === "The river is wide (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"),
+  translateText: async (text) => (text === "The river is wide." ? "ORIGINAL" : "REWRITTEN"),
 });
-assert(riverFinal[0] === "NAMED", riverFinal[0]);
+assert(riverFinal[0] === "ORIGINAL", riverFinal[0]);
 for (const bridge of ["The vessel sails toward the harbor.", "The vessel sails into the harbor."]) {
   for (const index of [30, 35, 41, 50, 55]) {
     const lines = packedPrevious.slice();
@@ -659,16 +643,14 @@ for (const [bridge, line] of [
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
   const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
   assert(packed.omittedIndexes.includes(40) && packed.originalIndexes.includes(41), `${line} pack`);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。]\s*$/, "");
-  assert(attach && attach.text === `${stem} (the lecturer names the vessel Mira).` && !attach.text.includes(bridge), attach && attach.text);
+  assert(!plans.some((plan) => plan.omittedAttach), line);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
     target: "zh-CN",
     contextBefore: lines.join("\n"),
-    translateText: async (text) => (text === attach.text ? "NAMED" : "ORIGINAL"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
-  assert(stayed[0] === "NAMED", `${line} -> ${stayed[0]}`);
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
 for (const [line, marker, translated] of [
   ["The deck of the vessel is wet.", "is wet", "甲板（讲师把船命名为米拉）是湿的。"],
@@ -698,6 +680,8 @@ for (const line of [
   "As noted, the crew waits.",
   "As said, the crew waits.",
   "As mentioned, the weather changed.",
+  "The window is open.",
+  "The sky is clear.",
   "That point is important.",
 ]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
@@ -709,12 +693,6 @@ for (const line of [
     translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
   assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
-}
-for (const line of ["The window is open.", "The sky is clear."]) {
-  const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。]\s*$/, "");
-  assert(attach && attach.text === `${stem} (the lecturer names the vessel Mira).`, attach && attach.text);
 }
 const unnamed = packedPrevious.slice();
 unnamed[40] = unnamed[0];
@@ -750,11 +728,11 @@ const skyBesideWindow = await globalThis.TingyiTranslate.translateLines(["The sk
   source: "en",
   target: "zh-CN",
   contextBefore: windowLines.join("\n"),
-  translateText: async (text) => (text === "The sky is clear (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"),
+  translateText: async (text) => (text === "The sky is clear." ? "ORIGINAL" : "REWRITTEN"),
 });
-assert(skyBesideWindow[0] === "NAMED", skyBesideWindow[0]);
-const riverBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The river is wide.", 12000).find((plan) => plan.omittedAttach);
-assert(riverBesideWindow && riverBesideWindow.text === "The river is wide (the lecturer names the vessel Mira)." && !riverBesideWindow.text.includes("window"), riverBesideWindow && riverBesideWindow.text);
+assert(skyBesideWindow[0] === "ORIGINAL", skyBesideWindow[0]);
+const riverBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The river is wide.", 12000);
+assert(!riverBesideWindow.some((plan) => plan.omittedAttach), "river stays beside the window fact");
 const longPad = "Detail stays in the original wording. ".repeat(400);
 for (const [fact, line] of [
   ["The cleaner broke the window last winter.", "The window is open."],
@@ -766,16 +744,14 @@ for (const [fact, line] of [
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
   const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
   assert(packed.omittedIndexes.includes(45), fact);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const stem = line.replace(/[.。]\s*$/, "");
-  assert(attach && attach.text === `${stem} (the lecturer names the vessel Mira).` && !attach.text.toLowerCase().includes(fact.replace(/[.。]\s*$/, "").toLowerCase()), fact);
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
     target: "zh-CN",
     contextBefore: lines.join("\n"),
-    translateText: async (text) => (text === attach.text ? "NAMED" : "ORIGINAL"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
-  assert(stayed[0] === "NAMED", `${fact} -> ${stayed[0]}`);
+  assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
 }
 const bothWindows = packedPrevious.slice();
 bothWindows[45] = `${windowFact} ${longPad}`;
@@ -795,19 +771,17 @@ for (const line of ["A window is open.", "The windows are open."]) {
     source: "en",
     target: "zh-CN",
     contextBefore: windowLines.join("\n"),
-    translateText: async (text) => (text === `${line.replace(/[.。]\s*$/, "")} (the lecturer names the vessel Mira).` ? "NAMED" : "ORIGINAL"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
-  assert(stayed[0] === "NAMED", `${line} -> ${stayed[0]}`);
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
-const crewBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
-assert(crewBesideWindow && crewBesideWindow.text === "The crew waits (the lecturer names the vessel Mira)." && !crewBesideWindow.text.includes("window"), crewBesideWindow && crewBesideWindow.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(windowLines, "The crew waits.", 12000).some((plan) => plan.omittedAttach), "crew waits does not take the naming sentence");
 const shortWindow = packedPrevious.slice();
 shortWindow[45] = windowFact;
 const shortPlans = globalThis.TingyiTranslate.planContextRequests(shortWindow, "The window is open.", 12000);
 const shortPacked = shortPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
 assert(!shortPacked.omittedIndexes.includes(45), "short window fact is packed");
-const shortAttach = shortPlans.find((plan) => plan.omittedAttach);
-assert(!shortAttach || !shortAttach.text.includes(windowFact), "packed window fact does not attach");
+assert(!shortPlans.some((plan) => plan.omittedAttach), "packed window fact does not attach");
 const namedWindow = packedPrevious.slice();
 namedWindow[40] = `The lecturer names the window Mira. ${filler}`;
 const namedWindowAttach = globalThis.TingyiTranslate.planContextRequests(namedWindow, "The window is open.", 12000).find((plan) => plan.omittedAttach);
@@ -859,15 +833,14 @@ timeWindow[45] = `The lecture has a long window of time. ${longPad}`;
 const timePlans = globalThis.TingyiTranslate.planContextRequests(timeWindow, "The window is open.", 12000);
 const timePacked = timePlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
 assert(timePacked.omittedIndexes.includes(45), "time window stays omitted");
-const timeAttach = timePlans.find((plan) => plan.omittedAttach);
-assert(timeAttach && timeAttach.text === "The window is open (the lecturer names the vessel Mira)." && !timeAttach.text.includes("window of time"), timeAttach && timeAttach.text);
+assert(!timePlans.some((plan) => plan.omittedAttach), "window of time does not attach");
 const timeFinal = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
   source: "en",
   target: "zh-CN",
   contextBefore: timeWindow.join("\n"),
-  translateText: async (text) => (text === "The window is open (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"),
+  translateText: async (text) => (text === "The window is open." ? "ORIGINAL" : "REWRITTEN"),
 });
-assert(timeFinal[0] === "NAMED", timeFinal[0]);
+assert(timeFinal[0] === "ORIGINAL", timeFinal[0]);
 for (const fact of [
   "The carriage has a window seat.",
   "The shop has a window display.",
@@ -903,15 +876,14 @@ for (const fact of [
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, "The window is open.", 12000);
   const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
   assert(packed.omittedIndexes.includes(45), fact);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  assert(attach && attach.text === "The window is open (the lecturer names the vessel Mira)." && !attach.text.toLowerCase().includes(fact.replace(/[.。]\s*$/, "").toLowerCase()), fact);
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
   const stayed = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
     source: "en",
     target: "zh-CN",
     contextBefore: lines.join("\n"),
-    translateText: async (text) => (text === "The window is open (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"),
+    translateText: async (text) => (text === "The window is open." ? "ORIGINAL" : "REWRITTEN"),
   });
-  assert(stayed[0] === "NAMED", `${fact} -> ${stayed[0]}`);
+  assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
 }
 const exampleLines = packedPrevious.slice();
 exampleLines[45] = `The example concerns the old stone bridge. ${longPad}`;
@@ -951,11 +923,9 @@ const plainExample = await globalThis.TingyiTranslate.translateLines(["Students 
   source: "en",
   target: "zh-CN",
   contextBefore: packedPrevious.join("\n"),
-  translateText: async (text) => (
-    text === "Students remember the example (the lecturer names the vessel Mira)." ? "NAMED" : "ORIGINAL"
-  ),
+  translateText: async (text) => (text === "Students remember the example." ? "ORIGINAL" : "REWRITTEN"),
 });
-assert(plainExample[0] === "NAMED", plainExample[0]);
+assert(plainExample[0] === "ORIGINAL", plainExample[0]);
 for (const fact of [
   "The old example concerns the stone bridge.",
   "The famous example concerns the stone bridge.",
@@ -1298,23 +1268,12 @@ for (const [fact, line] of [
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
-  const attach = plans.find((plan) => plan.omittedAttach);
-  const factBody = fact.replace(/[.。]\s*$/, "").toLowerCase();
-  const namingOmitted = plans.some((plan) => (plan.omittedIndexes || []).includes(40));
-  if (namingOmitted && !/^(?:that|this|it|as)\b/i.test(line)) {
-    assert(attach && attach.text.includes("the lecturer names the vessel Mira") && !attach.text.toLowerCase().includes(factBody), fact);
-  } else {
-    assert(!attach, fact);
-  }
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
     target: "zh-CN",
     contextBefore: lines.join("\n"),
-    translateText: async (text) => (
-      (text.includes("names the vessel Mira") && !text.toLowerCase().includes(factBody)) || text === line
-        ? "ORIGINAL"
-        : "REWRITTEN"
-    ),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
   });
   assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
   assert(!stayed[0].includes("the stone ("), stayed[0]);
