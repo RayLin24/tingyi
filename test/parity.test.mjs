@@ -803,6 +803,10 @@ for (const fact of [
   "The schedule has a short window.",
   "The meeting has a narrow window.",
   "The course has an available window.",
+  "The launch has a brief window.",
+  "The project has a limited window.",
+  "The class has an open window.",
+  "There is an available window.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
