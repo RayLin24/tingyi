@@ -533,8 +533,39 @@
       }
     }
 
+    function mergedGlossary() {
+      const manual = state.settings?.glossary || [];
+      const seen = new Set(manual.map((row) => String(row?.source || "").toLowerCase()));
+      const auto = (state.autoGlossary || []).filter((row) => row?.source && !seen.has(String(row.source).toLowerCase()));
+      return manual.concat(auto);
+    }
+
+    async function ensureAutoGlossary() {
+      const lines = (state.segments || []).map((segment) => segment.text);
+      const signature = lines.join("\n");
+      if (state.autoGlossarySignature === signature) return mergedGlossary();
+      const have = new Set((state.settings?.glossary || []).map((row) => String(row?.source || "").toLowerCase()));
+      const found = root.TingyiTranslate.recurringTerms(lines).filter((source) => !have.has(source.toLowerCase()));
+      const auto = [];
+      for (const source of found) {
+        try {
+          const target = String(await gtxTranslate(source, state.sourceLang || "en") || "").trim();
+          if (target) auto.push({ source, target, auto: true });
+        } catch {
+          /* one term can fail without dropping the rest */
+        }
+      }
+      state.autoGlossary = auto;
+      state.autoGlossarySignature = signature;
+      return mergedGlossary();
+    }
+
+    function activeGlossary() {
+      return mergedGlossary();
+    }
+
     function memKey(text) {
-      const glossary = (state.settings.glossary || []).map((row) => `${row.source}=${row.target}`).join("|");
+      const glossary = mergedGlossary().map((row) => `${row.source}=${row.target}`).join("|");
       return `${state.sourceLang}>${state.settings.targetLang}|${glossary}|${text}`;
     }
 
@@ -544,6 +575,7 @@
       if (state.skipTranslation || root.TingyiLang.sameLanguage(state.sourceLang, state.settings.targetLang)) {
         return segment.text;
       }
+      await ensureAutoGlossary();
       const key = memKey(segment.text);
       if (state.memory.has(key)) return state.memory.get(key);
       const indexes = [];
@@ -561,7 +593,7 @@
       const translated = await root.TingyiTranslate.translateLines(indexes.map((cursor) => state.segments[cursor].text), {
         source: state.sourceLang || "auto",
         target: state.settings.targetLang,
-        glossary: state.settings.glossary,
+        glossary: activeGlossary(),
         cache: state.memory,
         batchSize: 5,
         contextEntries,
@@ -1421,7 +1453,7 @@
       const translated = await root.TingyiTranslate.translateLines(pieces, {
         source,
         target,
-        glossary: state.settings?.glossary,
+        glossary: activeGlossary(),
         translateText: (text) => translateText(text, source),
       });
       let cursor = 0;
@@ -1455,7 +1487,7 @@
         const translated = await root.TingyiTranslate.translateLines(source, {
           source: state.sourceLang || "en",
           target,
-          glossary: state.settings?.glossary,
+          glossary: activeGlossary(),
           translateText: (text) => translateText(text, state.sourceLang || "en"),
         });
         const mini = {
@@ -1497,7 +1529,8 @@
         text: segment.translated || segment.text,
         source: segment.text,
       }));
-      const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary, (left, right) => {
+      await ensureAutoGlossary();
+      const study = root.TingyiNotes.buildStudy(segments, activeGlossary(), (left, right) => {
         const score = meaningScores.get(`${left}\n${right}`);
         return typeof score === "number" && score >= 0.08;
       });
@@ -1520,7 +1553,7 @@
           const translated = await root.TingyiTranslate.translateLines(bodies, {
             source: "en",
             target,
-            glossary: state.settings?.glossary,
+            glossary: activeGlossary(),
             translateText: (text) => translateText(text, "en"),
           });
           summary = root.TingyiNotes.stripMarkers(root.TingyiNotes.withTranslatedSummary(summary, translated));
@@ -1539,7 +1572,7 @@
         const translatedLines = await root.TingyiTranslate.translateLines(sourceLines, {
           source: state.sourceLang || "en",
           target,
-          glossary: state.settings?.glossary,
+          glossary: activeGlossary(),
           translateText: (text) => translateText(text, state.sourceLang || "en"),
         });
         const referent = root.TingyiNotes.referentOf(translatedLines);

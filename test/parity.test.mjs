@@ -449,6 +449,28 @@ const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That rem
   ),
 });
 assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
+const terms = globalThis.TingyiTranslate.recurringTerms([
+  "The GPU trains the model.",
+  "The GPU is fast today.",
+  "Mira appears once.",
+  "Hello there.",
+  "Hello again.",
+  "New York is large.",
+  "New York is old.",
+]);
+assert(terms.includes("GPU") && terms.includes("New York") && !terms.includes("Mira") && !terms.includes("Hello") && !terms.includes("The"), terms.join(","));
+assert(globalThis.TingyiTranslate.applyIdioms("they'll eat your lunch").text === "they'll take your business", globalThis.TingyiTranslate.applyIdioms("they'll eat your lunch").text);
+assert(globalThis.TingyiTranslate.applyIdioms("it costs an arm and a leg").text === "it is very expensive", "arm and a leg");
+const wordCues = globalThis.TingyiCaptions.parseJson3({
+  events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "Hello", tOffsetMs: 0 }, { utf8: "GPU", tOffsetMs: 400 }] }],
+});
+assert(wordCues[0].words[0].start === 1 && wordCues[0].words[1].start === 1.4 && wordCues[0].words[1].end === 3, JSON.stringify(wordCues[0].words));
+const timedSentence = globalThis.TingyiSegment.segmentCues(wordCues);
+assert(timedSentence[0].start === 1 && timedSentence[0].end === 3, JSON.stringify(timedSentence[0]));
+const plainCue = globalThis.TingyiSubs.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello GPU\n");
+assert(!plainCue[0].words, "plain vtt has no word times");
+const markedCue = globalThis.TingyiSubs.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<00:00:01.200>Hello <00:00:02.000>GPU\n");
+assert(markedCue[0].words[0].start === 1.2 && markedCue[0].words[1].start === 2, JSON.stringify(markedCue[0].words));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
@@ -584,6 +606,9 @@ assert(repair("The shop is closed for the night.") === "The shop is closed for t
 assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
 assert(repair("The sky's closed tonight.") === "The sky is clear tonight.", repair("The sky's closed tonight."));
 assert(repair("The water looks closed from here.") === "The water looks clear from here.", "looks closed");
+assert(repair("The whether forcast says a allot of rain.") === "The weather forecast says a lot of rain.", repair("The whether forcast says a allot of rain."));
+assert(repair("We should of left.") === "We should have left.", "should of");
+assert(repair("whether or not it rains") === "whether or not it rains", "whether stays");
 assert(repair("The train leaves at noon and the sky is clear.") === "The train leaves at noon and the sky is clear.", "english period stays");
 assert(repair("電車は正午に出発します. - 空は晴れています。") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します. - 空は晴れています。"));
 assert(repair("電車は正午に出発します空は晴れています") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します空は晴れています"));
