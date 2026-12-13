@@ -617,18 +617,39 @@
           nameSource: info.nameSource || "",
           summaryInRequest: Boolean(info.summaryInRequest),
           summaryError: info.summaryError || "",
+          omittedIndexes: info.omittedIndexes || [],
+          packedIndexes: info.originalIndexes || [],
         }),
       });
+      const info = log[0] || {};
+      const omittedIndexes = info.omittedIndexes || [];
+      const packedIndexes = info.packedIndexes || [];
+      const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
+      const packedText = packedIndexes.map((index) => previous[index] || "").join("\n");
+      const summary = info.summary || "";
+      const named = (text) => {
+        const match = String(text || "").match(/\b(?:called|named|names)\s+(?:the\s+\w+\s+)?([A-Z][a-z]{2,})\b/);
+        return match && !/^(This|That|The)$/.test(match[1]) ? match[1] : "";
+      };
+      const name = named(omittedText) || named(summary) || named(packedText) || info.name || "";
+      const hasName = (text) => Boolean(name) && new RegExp(`\\b${name}\\b`).test(String(text || ""));
+      const sentCurrent = info.sentCurrent || current;
       const report = {
-        summary: log[0]?.summary || "",
-        sentCurrent: log[0]?.sentCurrent || current,
-        chars: log[0]?.chars || 0,
-        httpStatus: log[0]?.httpStatus || lastTranslateStatus,
+        summary,
+        sentCurrent,
+        chars: info.chars || 0,
+        httpStatus: info.httpStatus || lastTranslateStatus,
         translation: result[0] || "",
-        name: log[0]?.name || "",
-        nameSource: log[0]?.nameSource || "",
-        summaryInRequest: Boolean(log[0]?.summaryInRequest),
-        summaryError: log[0]?.summaryError || "",
+        name,
+        nameSource: info.nameSource || "",
+        nameApplied: Boolean(name) && new RegExp(`\\b${name}\\b`).test(sentCurrent),
+        summaryInRequest: Boolean(info.summaryInRequest),
+        summaryError: info.summaryError || "",
+        omittedIndexes,
+        packedIndexes,
+        nameInOmitted: hasName(omittedText),
+        nameInSummary: hasName(summary),
+        nameInPacked: hasName(packedText),
       };
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
@@ -1436,7 +1457,7 @@
       if (rewritten) study.chapterMethod = "summarizer";
       await repairEnglishChapters(study, segments);
       if (study.method === "summarizer") {
-        study.overview = study.chapters.flatMap((chapter) => (chapter.bullets || []).slice(0, 2)).filter(Boolean).join("\n");
+        study.overview = root.TingyiNotes.overviewFrom(study.chapters);
         study.excerpt = "";
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";

@@ -313,7 +313,23 @@ const keptTogether = buildStudy([
 ], []);
 const keptBlob = keptTogether.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
 assert(keptBlob.some((line) => line.includes("Sourdough") && line.includes("expands")), keptBlob.join(" | "));
-assert(keptBlob.some((line) => line.includes("sky") && line.includes("Sunset")), keptBlob.join(" | "));
+const skyChapter = keptBlob.find((line) => line.includes("sky"));
+const sunsetChapter = keptBlob.find((line) => line.includes("Sunset"));
+assert(skyChapter && sunsetChapter && skyChapter !== sunsetChapter, keptBlob.join(" | "));
+const vetoed = buildStudy([
+  { start: 0, end: 4, text: "The GPU is fast." },
+  { start: 120, end: 138, text: "The French Revolution began at the Bastille in Paris." },
+  { start: 140, end: 158, text: "The assembly announced the rights of citizens." },
+  { start: 190, end: 208, text: "Sourdough rises because wild yeast makes carbon dioxide." },
+  { start: 210, end: 228, text: "The dough expands while it rests." },
+  { start: 260, end: 278, text: "The sky is blue because air scatters blue light." },
+  { start: 280, end: 298, text: "Sunset leaves the red light behind." },
+  { start: 358, end: 360, text: "The old bridge is the only way across the river." },
+], [], () => true);
+const vetoBlob = vetoed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
+assert(vetoBlob.some((line) => line.includes("French Revolution") && line.includes("assembly")), vetoBlob.join(" | "));
+assert(vetoBlob.some((line) => line.includes("Sourdough") && line.includes("expands")), vetoBlob.join(" | "));
+assert(!vetoBlob.some((line) => line.includes("sky") && line.includes("Sunset")), vetoBlob.join(" | "));
 const withMeaning = buildStudy([
   { start: 0, end: 4, text: "The GPU is fast." },
   { start: 120, end: 138, text: "The French Revolution began at the Bastille in Paris." },
@@ -347,6 +363,14 @@ assert(globalThis.TingyiTranslate.bindMention(
   "That pigment is the point of this line.",
   "The lecturer names the pigment Mira.",
 ).text === "Mira is the point of this line.", "bind ordinary name");
+const filler = "The lecture keeps talking about the river market, the stone road, and the afternoon light over the old town. Detail stays in the original wording so this line stays long enough to cross the free request budget.";
+const packedPrevious = Array.from({ length: 90 }, (_, index) => (
+  index === 40 ? `The lecturer names the vessel Mira. ${filler}` : `Sentence ${String(index).padStart(3, "0")} ${filler}`
+));
+const packedPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That remark is the point of this line.", 12000)
+  .find((plan) => plan.carriesCurrent);
+assert(packedPlan.omittedIndexes.includes(40), `omitted ${packedPlan.omittedIndexes.slice(0, 8).join(",")}`);
+assert(!packedPlan.originalIndexes.includes(40), "definition was packed");
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
@@ -354,7 +378,22 @@ assert(condensedBlob.includes("光合作用") && condensedBlob.includes("法国�
 const originals = new Set(topics.map((segment) => segment.text.replace(/。$/, "")));
 assert(condensed.chapters.every((chapter) => chapter.bullets.every((bullet) => !originals.has(bullet.replace(/。$/, "")))), condensedBlob);
 const condensedMarkdown = toMarkdown(condensed, "笔记");
-assert(condensedMarkdown.includes("句式改写") && !condensedMarkdown.includes("字幕原句"), condensedMarkdown.slice(-120));
+assert(!condensedMarkdown.includes("完全一致") && !condensedMarkdown.includes("句式改写"), condensedMarkdown.slice(-80));
+const sampleOverview = globalThis.TingyiNotes.overviewFrom([
+  { title: "显卡 速度很快。", bullets: ["本讲座使用 显卡 来训练一个小模型。"] },
+  { title: "天空是蓝色的，因为空气散射蓝光。", bullets: ["夕阳留下红光。"] },
+  { title: "老桥是过河的唯一通道。", bullets: [] },
+]);
+assert(sampleOverview.includes("显卡的速度很快") && !sampleOverview.startsWith("显卡 速度很快"), sampleOverview);
+assert(sampleOverview.includes("空气散射蓝光，所以天空是蓝色的"), sampleOverview);
+assert(sampleOverview.includes("红光来自夕阳") && sampleOverview.includes("过河只能走老桥"), sampleOverview);
+assert(!sampleOverview.includes("它"), sampleOverview);
+const otherOverview = globalThis.TingyiNotes.overviewFrom([
+  { title: "小提琴部分在音乐会前进行曲调。", bullets: ["指挥举起序曲指挥棒。"] },
+  { title: "石拱门是运河上唯一的道路。", bullets: [] },
+]);
+assert(otherOverview.includes("音乐会之前") && otherOverview.includes("序曲指挥棒由指挥举起"), otherOverview);
+assert(otherOverview.includes("运河上的道路只能是石拱门") && !otherOverview.includes("它"), otherOverview);
 const duplicated = toMarkdown({
   ok: true,
   method: "summarizer",
