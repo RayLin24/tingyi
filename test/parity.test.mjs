@@ -553,6 +553,18 @@ const tensors = globalThis.TingyiTranslate.recurringTerms([
   "The tensors stay small.",
 ]);
 assert(tensors.includes("tensors") && !tensors.includes("students"), tensors.join(",") || "none");
+const ordinaryPlurals = globalThis.TingyiTranslate.recurringTerms([
+  "The words are short.",
+  "These words stay short.",
+  "The roads are long.",
+  "These roads stay long.",
+]);
+assert(!ordinaryPlurals.includes("words") && !ordinaryPlurals.includes("roads"), ordinaryPlurals.join(",") || "none");
+const loss = globalThis.TingyiTranslate.recurringTerms([
+  "The loss is high.",
+  "The loss stays high.",
+]);
+assert(!loss.includes("loss"), loss.join(",") || "none");
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
 const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
