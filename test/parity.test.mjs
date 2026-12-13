@@ -1414,6 +1414,19 @@ const grainAttach = globalThis.TingyiTranslate.planContextRequests(grainLines, "
 assert(grainAttach && grainAttach.text.includes("The vessel that") && !grainAttach.text.includes("carried grain"), grainAttach && grainAttach.text);
 const storedGrain = globalThis.TingyiTranslate.planContextRequests(grainLines, "They stored the grain.", 12000).find((plan) => plan.omittedAttach);
 assert(storedGrain && storedGrain.text === "They stored the grain (the vessel carried grain across the lake).", storedGrain && storedGrain.text);
+const keptGrain = packedPrevious.slice();
+keptGrain[40] = packedPrevious[41];
+keptGrain[10] = "The vessel carried grain across the lake.";
+keptGrain[45] = `The lecturer names the vessel Mira. ${longPad}`;
+const keptStored = globalThis.TingyiTranslate.planContextRequests(keptGrain, "They stored the grain.", 12000).find((plan) => plan.omittedAttach);
+assert(keptStored && keptStored.text === "They stored the grain (the vessel that the lecturer names the vessel Mira carried grain across the lake).", keptStored && keptStored.text);
+for (const line of ["The grain is dry.", "They bought the bread.", "The weather is cold.", "That point is important.", "Students remember the example.", "The crew waits.", "The market is closed."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(keptGrain, line, 12000).some((plan) => plan.omittedAttach && /carried grain across the lake/.test(plan.text)), line);
+}
+const keptMarket = keptGrain.slice();
+keptMarket[10] = "The vessel sails toward the market.";
+assert(!globalThis.TingyiTranslate.planContextRequests(keptMarket, "The market is closed.", 12000).some((plan) => plan.omittedAttach), "kept market stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(keptMarket, "They closed the market.", 12000).some((plan) => plan.omittedAttach), "closed market stays");
 const besideLines = packedPrevious.slice();
 besideLines[45] = `They discussed the example beside the river. ${longPad}`;
 const besideAttach = globalThis.TingyiTranslate.planContextRequests(besideLines, "They discussed the example beside.", 12000).find((plan) => plan.omittedAttach);
