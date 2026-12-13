@@ -463,6 +463,13 @@ const calledMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious
 assert(calledMira && calledMira.text === "It was called Mira, the vessel that the lecturer names the vessel Mira.", calledMira && calledMira.text);
 const namedMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It was named Mira.", 12000).find((plan) => plan.omittedAttach);
 assert(namedMira && namedMira.text === "It was named Mira, the vessel that the lecturer names the vessel Mira.", namedMira && namedMira.text);
+const lowerMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "mira was chosen.", 12000).find((plan) => plan.omittedAttach);
+assert(lowerMira && lowerMira.text === "mira, the vessel that the lecturer names the vessel Mira, was chosen.", lowerMira && lowerMira.text);
+const upperMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "MIRA was chosen.", 12000).find((plan) => plan.omittedAttach);
+assert(upperMira && upperMira.text === "MIRA, the vessel that the lecturer names the vessel Mira, was chosen.", upperMira && upperMira.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "mira's cabin is small.", 12000).some((plan) => plan.omittedAttach), "lowercase possessive stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside case");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "This vessel is ready.", 12000).some((plan) => plan.omittedAttach), "this vessel stays beside case");
 const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
 assert(globalThis.TingyiTranslate.attachItContent("It sails at dawn.", namingOnly).text === "It sails at dawn.", "unconfirmed sail stays");
