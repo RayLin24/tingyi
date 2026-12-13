@@ -863,6 +863,10 @@ const crewLines = packedPrevious.slice();
 crewLines[45] = `The crew kept the night watch. ${longPad}`;
 const crewAttach = globalThis.TingyiTranslate.planContextRequests(crewLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
 assert(crewAttach && crewAttach.text === "The crew (the crew kept the night watch) waits.", crewAttach && crewAttach.text);
+const watchLines = packedPrevious.slice();
+watchLines[45] = `The crew kept watch beside the gate. ${longPad}`;
+const watchAttach = globalThis.TingyiTranslate.planContextRequests(watchLines, "The crew waits.", 12000).find((plan) => plan.omittedAttach);
+assert(watchAttach && watchAttach.text === "The crew (the crew kept watch beside the gate) waits.", watchAttach && watchAttach.text);
 const plainExample = await globalThis.TingyiTranslate.translateLines(["Students remember the example."], {
   source: "en",
   target: "zh-CN",
@@ -873,8 +877,11 @@ assert(plainExample[0] === "ORIGINAL", plainExample[0]);
 for (const fact of [
   "The old example concerns the stone bridge.",
   "The famous example concerns the stone bridge.",
+  "The very famous example concerns the stone bridge.",
   "The example concerned the old stone bridge.",
   "The example refers to the old stone bridge.",
+  "The example concerns old stone bridges.",
+  "The example is about bridges.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -889,8 +896,13 @@ assert(roadAttach && roadAttach.text === "They walked the stone road (the stone 
 for (const [fact, line] of [
   ["The example is blue.", "Students remember the example."],
   ["The example was printed on the last page of the notebook.", "Students remember the example."],
+  ["The example carried a notebook.", "Students remember the example."],
+  ["The example lost a page.", "Students remember the example."],
   ["The crew ate lunch beside the canal.", "The crew waits."],
+  ["The crew waited for the signal.", "The crew waits."],
   ["The stone road was repaired in spring.", "They walked the stone road."],
+  ["The lecture mentioned a quiet harbor.", "The lecture is long."],
+  ["The town kept the old custom.", "People left the town."],
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -905,6 +917,14 @@ for (const [fact, line] of [
   assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
   assert(!stayed[0].includes("the stone ("), stayed[0]);
 }
+const grainLines = packedPrevious.slice();
+grainLines[45] = `The vessel carried grain across the lake. ${longPad}`;
+const grainAttach = globalThis.TingyiTranslate.planContextRequests(grainLines, "The vessel is ready.", 12000).find((plan) => plan.omittedAttach);
+assert(grainAttach && grainAttach.text.includes("The vessel that") && !grainAttach.text.includes("carried grain"), grainAttach && grainAttach.text);
+const grainOnly = Array.from({ length: 90 }, (_, index) => (
+  index === 45 ? `The vessel carried grain across the lake. ${longPad}` : `Sentence ${index} stays in the original wording about the afternoon light.`
+));
+assert(!globalThis.TingyiTranslate.planContextRequests(grainOnly, "The vessel is ready.", 12000).some((plan) => plan.omittedAttach), "carried grain does not attach");
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
