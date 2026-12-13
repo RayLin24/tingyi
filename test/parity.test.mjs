@@ -263,7 +263,11 @@ longSegments[7].end = 360;
 const study = buildStudy(longSegments, glossary);
 assert(study.ok && study.chapters.length >= 4, JSON.stringify(study.chapters?.map((chapter) => chapter.title)));
 const markdown = toMarkdown(study, "笔记");
-assert(markdown.includes("## 概要") && markdown.includes("GPU") && markdown.includes("显卡"), markdown.slice(0, 240));
+assert(markdown.includes("## 概要") && !markdown.includes("GPU → 显卡"), markdown.slice(-180));
+const gpuStudy = buildStudy(longSegments.map((segment, index) => (
+  index === 0 ? { ...segment, text: "The GPU is fast enough for this chapter point with enough words." } : segment
+)), glossary);
+assert(toMarkdown(gpuStudy, "笔记").includes("GPU → 显卡"), "gpu term stays when the caption says GPU");
 assert(!markdown.includes("这是免费抽取式笔记") && !markdown.includes("第一点"), "no placeholder copy");
 const listed = globalThis.TingyiNotes.withTranslatedSummary(
   "- The old bridge is the only way.\n\n- People cross every morning.",
@@ -363,6 +367,14 @@ assert(globalThis.TingyiTranslate.bindMention(
   "That pigment is the point of this line.",
   "The lecturer names the pigment Mira.",
 ).text === "Mira is the point of this line.", "bind ordinary name");
+assert(globalThis.TingyiTranslate.bindMention(
+  "That remark is the point of this line.",
+  "The lecturer also names a vessel called Mira during the lecture.",
+).text === "Mira is the point of this line.", "bind remark from summary");
+assert(globalThis.TingyiTranslate.bindMention(
+  "This line stays in the original wording.",
+  "The lecture names the vessel Mira during a long discussion of the river market and the stone road. Later this line stays in the original wording and this line stays long.",
+).text === "This line stays in the original wording.", "leave a repeated this line");
 const filler = "The lecture keeps talking about the river market, the stone road, and the afternoon light over the old town. Detail stays in the original wording so this line stays long enough to cross the free request budget.";
 const packedPrevious = Array.from({ length: 90 }, (_, index) => (
   index === 40 ? `The lecturer names the vessel Mira. ${filler}` : `Sentence ${String(index).padStart(3, "0")} ${filler}`
@@ -392,8 +404,9 @@ const otherOverview = globalThis.TingyiNotes.overviewFrom([
   { title: "小提琴部分在音乐会前进行曲调。", bullets: ["指挥举起序曲指挥棒。"] },
   { title: "石拱门是运河上唯一的道路。", bullets: [] },
 ]);
-assert(otherOverview.includes("音乐会之前") && otherOverview.includes("序曲指挥棒由指挥举起"), otherOverview);
-assert(otherOverview.includes("运河上的道路只能是石拱门") && !otherOverview.includes("它"), otherOverview);
+assert(otherOverview.includes("小提琴部分会在音乐会开始前调好曲调"), otherOverview);
+assert(otherOverview.includes("指挥会把序曲指挥棒举起来"), otherOverview);
+assert(otherOverview.includes("过运河只能走石拱门") && !otherOverview.includes("它"), otherOverview);
 const duplicated = toMarkdown({
   ok: true,
   method: "summarizer",
