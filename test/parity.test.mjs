@@ -939,11 +939,38 @@ for (const fact of [
   "The example embodies the old stone tower.",
   "The example defines the old stone tower.",
   "The example summarises the old stone tower.",
+  "The example marks the old stone door.",
+  "The example summarizes the old stone door.",
+  "The example serves as the old stone door.",
+  "The example points to the old stone door.",
+  "The example summarizes the attendance sheet.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
   const attach = globalThis.TingyiTranslate.planContextRequests(lines, "Students remember the example.", 12000).find((plan) => plan.omittedAttach);
   const expected = `Students remember the example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}).`;
+  assert(attach && attach.text === expected, attach && attach.text);
+}
+for (const fact of [
+  "The example summarizes the old stone tower.",
+  "The example points to the old stone tower.",
+  "The example serves as the old stone tower.",
+  "The example refers to the old stone tower.",
+  "The example symbolizes the old stone tower.",
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, "The example is useful.", 12000).find((plan) => plan.omittedAttach);
+  const expected = `The example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}) is useful.`;
+  assert(attach && attach.text === expected, attach && attach.text);
+}
+for (const [fact, line, expected] of [
+  ["The crew summarizes the old stone tower.", "The crew waits.", "The crew (the crew summarizes the old stone tower) waits."],
+  ["The sky summarizes the old stone tower.", "The sky is clear.", "The sky (the sky summarizes the old stone tower) is clear."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
   assert(attach && attach.text === expected, attach && attach.text);
 }
 for (const [verb, line] of [
@@ -1033,6 +1060,22 @@ for (const [fact, line] of [
   ["The crew serves as the bridge guard.", "The crew waits."],
   ["The crew refers back to the old bridge.", "The crew waits."],
   ["The sky points toward the old bridge.", "The sky is clear."],
+  ["The example marks the old notebook.", "Students remember the example."],
+  ["The example points to the old lamp.", "Students remember the example."],
+  ["The example serves as a bench.", "Students remember the example."],
+  ["The example counts as one coin.", "Students remember the example."],
+  ["The example amounts to three letters.", "Students remember the example."],
+  ["The example refers back to the first card.", "Students remember the example."],
+  ["The example refers to the receipt.", "Students remember the example."],
+  ["The example proves the old formula.", "Students remember the example."],
+  ["The example confirms the reservation.", "Students remember the example."],
+  ["The example highlights the corner.", "Students remember the example."],
+  ["The example reveals a spelling mistake.", "Students remember the example."],
+  ["The example outlines the path.", "Students remember the example."],
+  ["The example communicates with the clerk.", "Students remember the example."],
+  ["The crew points to the old stone tower.", "Later the crew waits."],
+  ["The crew serves as the old stone tower.", "Later the crew waits."],
+  ["The crew refers back to the old stone tower.", "Later the crew waits."],
   ["The example is painted as the old stone bridge.", "Students remember the example."],
   ["The example is written as the old stone bridge.", "Students remember the example."],
   ["The crew carries three heavy boxes.", "The crew waits."],
