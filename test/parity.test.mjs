@@ -786,6 +786,9 @@ for (const fact of [
   "The shop holds a window display.",
   "The carriage keeps a window seat reserved.",
   "There is a short window of opportunity.",
+  "The lecture has a window free.",
+  "The shop has a window clear.",
+  "The lecture has a free window.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
