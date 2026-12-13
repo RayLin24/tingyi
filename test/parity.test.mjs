@@ -1421,6 +1421,15 @@ const morningAttach = globalThis.TingyiTranslate.planContextRequests(morningLine
 assert(morningAttach && morningAttach.text === "The lecturer names the vessel Mira in the morning.", morningAttach && morningAttach.text);
 assert(!globalThis.TingyiTranslate.planContextRequests(morningLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside names it");
 assert(!globalThis.TingyiTranslate.planContextRequests(morningLines, "This vessel is ready.", 12000).some((plan) => plan.omittedAttach), "this vessel stays beside names it");
+const shortNaming = packedPrevious.slice();
+shortNaming[40] = packedPrevious[41];
+shortNaming[45] = `The lecturer names the vessel Mira. ${longPad}`;
+const namedMorning = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer names it in the morning.", 12000).find((plan) => plan.omittedAttach);
+assert(namedMorning && namedMorning.text === "The lecturer that names the vessel Mira names it in the morning.", namedMorning && namedMorning.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer continues.", 12000).some((plan) => plan.omittedAttach), "lecturer continues stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer names the students in the morning.", 12000).some((plan) => plan.omittedAttach), "names the students stays");
+assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside short naming");
+assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside short naming");
 assert(!globalThis.TingyiTranslate.planContextRequests(grainLines, "The grain is dry.", 12000).some((plan) => plan.omittedAttach && /carried grain/.test(plan.text)), "grain as subject stays");
 const grainOnly = Array.from({ length: 90 }, (_, index) => (
   index === 45 ? `The vessel carried grain across the lake. ${longPad}` : `Sentence ${index} stays in the original wording about the afternoon light.`
