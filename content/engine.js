@@ -621,6 +621,8 @@
           omittedIndexes: info.omittedIndexes || [],
           packedIndexes: info.originalIndexes || [],
           omittedSlice: Boolean(info.omittedSlice),
+          omittedProse: Boolean(info.omittedProse),
+          omittedProseBase: Boolean(info.omittedProseBase),
           control: Boolean(info.control),
           usedForCurrent: Boolean(info.usedForCurrent),
           currentLineTranslation: info.currentLineTranslation || "",
@@ -630,7 +632,30 @@
       });
       const packed = log.find((row) => row.packedIndexes?.length && !row.omittedSlice && !row.control) || log[0] || {};
       const omittedRequest = log.find((row) => row.omittedSlice) || {};
+      const proseRequest = log.find((row) => row.omittedProse) || {};
       const control = log.find((row) => row.control) || {};
+      let chromeTranslator = { availability: "missing", used: false, alone: "", continuous: "" };
+      if (typeof Translator !== "undefined" && Translator.availability) {
+        try {
+          const availability = await Promise.race([
+            Translator.availability({ sourceLanguage: "en", targetLanguage: "zh" }),
+            wait(8000).then(() => "timeout"),
+          ]);
+          chromeTranslator.availability = String(availability);
+          if (availability === "available") {
+            const translator = await Translator.create({ sourceLanguage: "en", targetLanguage: "zh" });
+            const alone = String(current || "");
+            const definingLine = omittedText.split("\n").find((line) => /\b(?:called|named|names)\s+/i.test(line)) || "";
+            const continuous = `${definingLine.replace(/[.。]\s*$/, "")} ${alone}`.trim();
+            chromeTranslator.alone = String(await translator.translate(alone) || "");
+            chromeTranslator.continuous = String(await translator.translate(continuous) || "");
+            chromeTranslator.used = true;
+            translator.destroy?.();
+          }
+        } catch (error) {
+          chromeTranslator.error = String(error);
+        }
+      }
       const omittedIndexes = packed.omittedIndexes || [];
       const packedIndexes = packed.packedIndexes || [];
       const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
@@ -667,7 +692,7 @@
         definingInPackedRequest: packedIndexes.includes(40),
         definingInOmittedRequest: (omittedRequest.packedIndexes || []).includes(40),
         requests: log.map((row) => ({
-          role: row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
+          role: row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
           indexes: row.packedIndexes,
           omittedIndexes: row.omittedIndexes,
           chars: row.chars,
@@ -680,14 +705,28 @@
         withoutOmittedTranslation: withoutOmitted,
         withOmittedTranslation: withOmitted,
         omittedChangedTranslation,
+        continuous: {
+          form: proseRequest.reason || "",
+          chars: proseRequest.chars || 0,
+          httpStatus: proseRequest.httpStatus || 0,
+          indexes: proseRequest.packedIndexes || [],
+          fullTranslation: proseRequest.responseTail || "",
+          currentSentenceTranslation: proseRequest.currentLineTranslation || "",
+        },
+        chromeTranslator,
         finalFrom: omittedChangedTranslation && finalTranslation === withOmitted
           ? "omitted-original-request"
           : "packed-current-request",
-        omittedOriginalParticipated: omittedChangedTranslation && finalTranslation === withOmitted,
-        reason: omittedChangedTranslation && finalTranslation === withOmitted
-          ? "省略原文和当前句在同一次免费请求里，当前句译文和不带这段原文时不同，最终译文用的是这一次的结果。"
-          : "省略原文已经和当前句放进另一次免费请求。当前句在这次请求里的译文，和不带这段原文时相同。免费接口按行翻译，旁边的原文没有改当前句。最终译文里的名字来自摘要替换，不是这段省略原文。不能标成省略原文已经参与当前句。",
+        omittedOriginalParticipated: false,
+        reason: "",
       };
+      const suffix = proseRequest.currentLineTranslation || "";
+      const nameInSuffix = Boolean(name) && (suffix.includes(name) || /米拉/.test(suffix));
+      report.omittedOriginalParticipated = Boolean(suffix) && suffix !== withoutOmitted && nameInSuffix && !withoutOmitted.includes(name);
+      report.finalFrom = report.omittedOriginalParticipated ? "omitted-prose-request" : "packed-current-request";
+      report.reason = report.omittedOriginalParticipated
+        ? "连续文本拆出的当前句译文带上了省略原文里的名字，最终译文用的是这一次。"
+        : `连续文本拆出的当前句是「${suffix || "没有拆出"}」，不带省略原文时是「${withoutOmitted || "没有"}」。${suffix && suffix !== withoutOmitted ? "措辞有一点差别，但当前句没有用上定义句里的 Mira。" : "连续文本没有改变当前句。"}换行那一次是「${withOmitted || "没有"}」。最终译文「${finalTranslation}」来自装入请求里的摘要换名。不能标成省略原文已经参与当前句。`;
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
     };

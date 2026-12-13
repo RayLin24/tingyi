@@ -392,6 +392,11 @@ assert(omittedPlan.originalIndexes.includes(40) && omittedPlan.originalIndexes.i
 assert(omittedPlan.text.includes("names the vessel Mira") && omittedPlan.text.endsWith("That remark is the point of this line."), omittedPlan.text.slice(-80));
 assert(omittedPlan.chars <= 12000, String(omittedPlan.chars));
 assert(!packedPlan.text.includes("names the vessel Mira"), "defining sentence stayed out of the packed request");
+const prosePlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That remark is the point of this line.", 12000)
+  .find((plan) => plan.omittedProse);
+assert(prosePlan && !prosePlan.text.includes("\n"), "continuous text has no line break");
+assert(prosePlan.text.includes("names the vessel Mira") && prosePlan.text.endsWith("That remark is the point of this line."), prosePlan.text.slice(-90));
+assert(prosePlan.chars <= 12000, String(prosePlan.chars));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
