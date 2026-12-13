@@ -411,6 +411,7 @@ const fluentStudy = globalThis.TingyiNotes.fluentChapters({
   chapters: [
     { title: "小提琴部分在音乐会前进行曲调。", bullets: ["指挥举起序曲指挥棒。"] },
     { title: "陶工在轮子上塑造粘土。", bullets: ["窑炉将粘土烧制直至其变硬。"] },
+    { title: "显卡 速度很快。", bullets: ["本讲座使用 显卡 来训练一个小模型。"] },
     { title: "法国大革命始于巴黎巴士底狱。", bullets: ["议会宣布了公民的权利。"] },
     { title: "老桥是过河的唯一通道。", bullets: [] },
     { title: "沸水在水壶中变成蒸汽。", bullets: [] },
@@ -427,10 +428,14 @@ assert(fluentMarkdown.includes("小提琴部分会在音乐会开始前调好曲
 assert(fluentMarkdown.includes("指挥会把序曲指挥棒举起来"), fluentMarkdown);
 assert(fluentMarkdown.includes("窑炉会把粘土烧到变硬"), fluentMarkdown);
 assert(!fluentMarkdown.includes("进行曲调") && !fluentMarkdown.includes("烧制直至") && !fluentMarkdown.includes("由指挥举起"), fluentMarkdown);
-assert(fluentMarkdown.includes("法国大革命始于巴黎巴士底狱"), fluentMarkdown);
-assert(fluentMarkdown.includes("议会宣布了公民的权利"), fluentMarkdown);
-assert(fluentMarkdown.includes("老桥是过河的唯一通道"), fluentMarkdown);
-assert(!fluentMarkdown.includes("红光来…"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 显卡的速度很快。\n\n- 训练一个小模型时用的是显卡。"), fluentMarkdown);
+assert(!fluentMarkdown.includes("显卡 速度很快") && !fluentMarkdown.includes("显卡 来"), fluentMarkdown);
+assert(fluentMarkdown.includes("法国大革命的起点是巴黎巴士底狱"), fluentMarkdown);
+assert(fluentMarkdown.includes("公民的权利是议会宣布的"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 老桥\n\n- 过河只能走老桥。"), fluentMarkdown);
+assert(fluentMarkdown.includes("## 0:00 夕阳\n\n- 红光来自夕阳。"), fluentMarkdown);
+assert(fluentMarkdown.includes("空气散射蓝光，所以天空是蓝色的"), fluentMarkdown);
+assert(!fluentMarkdown.includes("红光来…") && !fluentMarkdown.includes("夕阳留下红光"), fluentMarkdown);
 assert(fluentMarkdown.includes("## 0:00 石拱门\n\n- 过运河只能走石拱门。"), fluentMarkdown);
 assert(fluentMarkdown.includes("## 0:00 图书馆\n\n- 到了黄昏，图书馆会关闭。"), fluentMarkdown);
 assert(fluentMarkdown.includes("## 0:00 沸水\n"), fluentMarkdown);
