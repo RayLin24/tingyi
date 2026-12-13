@@ -748,6 +748,9 @@ for (const [fact, expected] of [
   ["The classroom keeps a tall window closed.", "The window (the classroom keeps a tall window closed) is open."],
   ["The classroom keeps a window open.", "The window (the classroom keeps a window open) is open."],
   ["The classroom has a window open.", "The window (the classroom has a window open) is open."],
+  ["The lecture hall keeps a tall window.", "The window (the lecture hall keeps a tall window) is open."],
+  ["The lecture hall has a window open.", "The window (the lecture hall has a window open) is open."],
+  ["The meeting room keeps a tall window.", "The window (the meeting room keeps a tall window) is open."],
   ["There is a tall window facing the street.", "The window (there is a tall window facing the street) is open."],
   ["There is a tall window that faces the street.", "The window (there is a tall window that faces the street) is open."],
 ]) {
@@ -789,6 +792,7 @@ for (const fact of [
   "The lecture has a window free.",
   "The shop has a window clear.",
   "The lecture has a free window.",
+  "The course has a free window.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
