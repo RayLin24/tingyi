@@ -459,6 +459,10 @@ assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句
 ["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 });
+const calledMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It was called Mira.", 12000).find((plan) => plan.omittedAttach);
+assert(calledMira && calledMira.text === "It was called Mira, the vessel that the lecturer names the vessel Mira.", calledMira && calledMira.text);
+const namedMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It was named Mira.", 12000).find((plan) => plan.omittedAttach);
+assert(namedMira && namedMira.text === "It was named Mira, the vessel that the lecturer names the vessel Mira.", namedMira && namedMira.text);
 const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
 assert(globalThis.TingyiTranslate.attachItContent("It sails at dawn.", namingOnly).text === "It sails at dawn.", "unconfirmed sail stays");
