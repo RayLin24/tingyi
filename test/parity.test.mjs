@@ -584,6 +584,20 @@ for (const [line, expected] of [
 for (const line of ["The other vessel is ready.", "The new vessel is ready.", "Our vessel is ready.", "A vessel is ready.", "Another vessel is ready."]) {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 }
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The deck is wet.", 12000).some((plan) => plan.omittedAttach), "deck stays without a part link");
+for (const [link, line, expected] of [
+  ["The deck of the vessel was cleaned.", "The deck is wet.", "The deck (the lecturer names the vessel Mira) is wet."],
+  ["The vessel's hull was painted.", "The hull is dry.", "The hull (the lecturer names the vessel Mira) is dry."],
+  ["Mira's cabin is small.", "The cabin is dark.", "The cabin (the lecturer names the vessel Mira) is dark."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[41] = link;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
+  assert(attach && attach.text === expected && attach.name === "Mira", attach && attach.text);
+  for (const unrelated of ["The weather is cold.", "The market is closed.", "Students remember the example.", "The crew waits.", "That point is important.", "I wrote that word down.", "The sails are torn."]) {
+    assert(!globalThis.TingyiTranslate.planContextRequests(lines, unrelated, 12000).some((plan) => plan.omittedAttach), `${unrelated} beside ${link}`);
+  }
+}
 const skyFinal = await globalThis.TingyiTranslate.translateLines(["The sky is clear."], {
   source: "en",
   target: "zh-CN",
