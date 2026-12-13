@@ -438,6 +438,13 @@ const attachPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious
   .find((plan) => plan.omittedAttach);
 assert(attachPlan && attachPlan.englishRewritten && attachPlan.nameSource === "omitted-original", "attach plan");
 assert(attachPlan.text.includes("is the point of this line.") && attachPlan.text.includes("names the vessel"), attachPlan.text);
+const theRemark = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The remark is the point of this line.", 12000).find((plan) => plan.omittedAttach);
+assert(theRemark && theRemark.text === "The remark that the lecturer names the vessel Mira is the point of this line.", theRemark && theRemark.text);
+const theStatement = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The statement is clear.", 12000).find((plan) => plan.omittedAttach);
+assert(theStatement && theStatement.text === "The statement that the lecturer names the vessel Mira is clear.", theStatement && theStatement.text);
+for (const line of ["The point is important.", "The naming is important.", "The naming red boat arrived.", "That point is important.", "This vessel is ready.", "The weather is cold.", "Please ignore the remark.", "The line is long."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach && /The (?:point|naming|line|remark) that the lecturer/.test(plan.text) && line !== "The remark is the point of this line."), line);
+}
 const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That remark is the point of this line."], {
   source: "en",
   target: "zh-CN",
