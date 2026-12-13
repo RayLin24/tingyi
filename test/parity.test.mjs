@@ -449,6 +449,22 @@ const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That rem
   ),
 });
 assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
+const itPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It sails at dawn.", 12000)
+  .find((plan) => plan.omittedAttach);
+assert(itPlan && itPlan.text === "The vessel that the lecturer names the vessel Mira sails at dawn.", itPlan && itPlan.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It is a nice day.", 12000).some((plan) => plan.omittedAttach), "copula it does not attach");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The sky is clear.", 12000).some((plan) => plan.omittedAttach), "sky does not attach");
+const itFinal = await globalThis.TingyiTranslate.translateLines(["It sails at dawn."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: packedPrevious.join("\n"),
+  translateText: async (text) => (
+    text.includes("The vessel that") && text.includes("sails at dawn")
+      ? "讲师将其命名为“米拉”的船只在黎明起航。"
+      : "它在黎明时起航。"
+  ),
+});
+assert(itFinal[0] === "讲师将其命名为“米拉”的船只在黎明起航。", itFinal[0]);
 const terms = globalThis.TingyiTranslate.recurringTerms([
   "The GPU trains the model.",
   "The GPU is fast today.",
@@ -479,6 +495,21 @@ const shaped = globalThis.TingyiTranslate.recurringTerms([
   "The latency stays high.",
 ]);
 assert(!shaped.includes("kernel") && !shaped.includes("latency"), shaped.join(",") || "none");
+const shorts = globalThis.TingyiTranslate.recurringTerms([
+  "Use cuda here.",
+  "The cuda kernel runs.",
+  "Set the epoch now.",
+  "The epoch ends soon.",
+  "A token is missing.",
+  "The token is missing.",
+]);
+assert(shorts.includes("cuda") && shorts.includes("epoch") && shorts.includes("token"), shorts.join(","));
+["kernel", "missing", "here", "runs", "soon"].forEach((extra) => assert(!shorts.includes(extra), `${extra} in ${shorts.join(",")}`));
+const people = globalThis.TingyiTranslate.recurringTerms([
+  "The students understand the lecture.",
+  "These students understand again.",
+]);
+assert(!people.includes("students") && !people.includes("understand"), people.join(",") || "none");
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
 const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
