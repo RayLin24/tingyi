@@ -642,6 +642,7 @@
         verbatim: Boolean(info?.verbatim),
         earliestIndex: Number.isInteger(info?.earliestIndex) ? info.earliestIndex : null,
         originalIndexes: Array.isArray(info?.originalIndexes) ? info.originalIndexes : [],
+        omittedIndexes: Array.isArray(info?.omittedIndexes) ? info.omittedIndexes : [],
         carriesCurrent: Boolean(info?.carriesCurrent),
         usedForCurrent: Boolean(info?.usedForCurrent),
         ok: Boolean(info?.ok),

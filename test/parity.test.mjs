@@ -102,27 +102,20 @@ const packedSame = packContext(["alpha", "beta", "gamma"], "Go.", 8000);
 assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"]), JSON.stringify(packedSame));
 const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
 const plans = planContextRequests(longContext, "Now the player starts.", 420);
-assert(plans.length > 1, `plans ${plans.length}`);
-assert(plans.every((plan) => plan.chars <= 420 && plan.chars === plan.text.length), plans.map((plan) => plan.chars).join(","));
-const openingPlan = plans.find((plan) => plan.earliestIndex === 0 && plan.verbatim && plan.carriesCurrent);
-assert(openingPlan && openingPlan.text.startsWith(longContext[0]) && openingPlan.text.endsWith("Now the player starts."), openingPlan?.text.slice(0, 120));
-const middlePlan = plans.find((plan) => plan.carriesCurrent && plan.originalIndexes.includes(19));
-assert(middlePlan && middlePlan.text.includes(longContext[19]) && middlePlan.text.endsWith("Now the player starts."), middlePlan?.text.slice(0, 80));
-const covered = new Set();
-plans.forEach((plan) => {
-  (plan.originalIndexes || []).forEach((index) => covered.add(index));
-});
-assert(covered.size === 40, `covered ${[...covered].sort((a, b) => a - b).join(",")}`);
-assert(plans.filter((plan) => plan.carriesCurrent).every((plan) => plan.text.endsWith("Now the player starts.")), "each slice translates the current line");
-assert(!plans.some((plan) => plan.text.includes("Terms:") || plan.text.includes(";")), "no digest");
+assert(plans.length === 1 && plans[0].carriesCurrent, JSON.stringify(plans.map((plan) => plan.earliestIndex)));
+assert(plans[0].chars <= 420 && plans[0].chars === plans[0].text.length, String(plans[0].chars));
+assert(plans[0].originalIndexes.includes(0) && plans[0].originalIndexes.includes(39), plans[0].originalIndexes.join(","));
+assert(plans[0].omittedIndexes.length > 0, "some lines cannot share the one free request");
+assert(plans[0].text.startsWith(longContext[0]) && plans[0].text.endsWith("Now the player starts."), plans[0].text.slice(0, 80));
+assert(!plans[0].text.includes("Terms:") && !plans[0].text.includes(";"), "no digest");
 const marked = longContext.map((line, index) => (index === 19 ? "ZYMOSCOPE marks the middle of the lecture." : line));
-const markedPlans = planContextRequests(marked, "Now.", 500);
+const markedPlans = planContextRequests(marked, "Now ZYMOSCOPE.", 500);
 const markedText = markedPlans.map((plan) => plan.text).join("\n");
 assert(markedText.includes("ZYMOSCOPE marks the middle of the lecture."), markedText.slice(0, 240));
-assert(markedPlans.some((plan) => plan.earliestIndex === 0 && plan.verbatim && plan.text.includes(marked[0])), "marked opening");
+assert(markedPlans[0].originalIndexes.includes(0) && markedPlans[0].originalIndexes.includes(19) && markedPlans[0].originalIndexes.includes(39), markedPlans[0].originalIndexes.join(","));
 const buried = Array.from({ length: 80 }, (_, index) => `Filler sentence ${index} describes the river bridge market and the old stone road.`);
 [10, 20, 30].forEach((index) => { buried[index] = `ZYMOSCOPE marks point ${index} in the middle of the whole lecture.`; });
-const buriedPlans = planContextRequests(buried, "Now.", 700);
+const buriedPlans = planContextRequests(buried, "Now ZYMOSCOPE.", 700);
 const buriedText = buriedPlans.map((plan) => plan.text).join("\n");
 assert(buriedText.includes("ZYMOSCOPE marks point 10 in the middle of the whole lecture."), buriedText.slice(0, 300));
 assert(buriedPlans.every((plan) => plan.chars <= 700), buriedPlans.map((plan) => plan.chars).join(","));
@@ -144,10 +137,10 @@ const logged = await translateLines(["Current sentence."], {
   }),
 });
 assert(logged[0] === "译:Current sentence.", logged[0]);
-assert(contextLog.length > 1, JSON.stringify(contextLog));
+assert(contextLog.length === 1, JSON.stringify(contextLog));
 assert(contextLog.some((row) => row.earliestIndex === 0 && row.verbatim === true && row.carriesCurrent), JSON.stringify(contextLog));
 assert(contextLog.every((row) => row.chars <= 500 && typeof row.verbatim === "boolean"), JSON.stringify(contextLog));
-assert(contextLog.some((row) => row.carriesCurrent && Array.isArray(row.originalIndexes) && row.originalIndexes.includes(19)), "middle rides with the current line");
+assert(contextLog.some((row) => row.usedForCurrent && row.originalIndexes.includes(0) && row.originalIndexes.includes(39)), JSON.stringify(contextLog));
 const bridgeLines = [
   "The river market opens at dawn beside the stone road.",
   "BRIDGEWORD marks the middle of the lecture about the old bridge.",
