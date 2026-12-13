@@ -1090,6 +1090,12 @@
     }
 
     let summaryModelPromise = null;
+    let summaryStatus = { state: "idle" };
+
+    function publishSummary(status) {
+      summaryStatus = status;
+      document.documentElement.dataset.tingyiSummary = JSON.stringify(status);
+    }
 
     function prepareSummary() {
       if (summaryModelPromise || typeof Summarizer === "undefined") return;
@@ -1100,9 +1106,19 @@
         expectedInputLanguages: ["en"],
         outputLanguage: "en",
       };
+      publishSummary({ state: "creating" });
       try {
-        summaryModelPromise = Summarizer.create(options).catch(() => null);
-      } catch {
+        summaryModelPromise = Summarizer.create(options).then((model) => {
+          publishSummary({ state: "ready" });
+          return model;
+        }).catch((error) => {
+          const message = error?.message || String(error);
+          publishSummary({ state: "error", error: message });
+          return null;
+        });
+      } catch (error) {
+        const message = error?.message || String(error);
+        publishSummary({ state: "error", error: message });
         summaryModelPromise = Promise.resolve(null);
       }
     }
@@ -1118,29 +1134,47 @@
         outputLanguage: "en",
       };
       try {
-        if (summaryModelPromise) {
-          const ready = await Promise.race([
-            summaryModelPromise,
-            wait(12000).then(() => null),
-          ]);
-          if (ready?.summarize) {
-            const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
-            const summary = await ready.summarize(text);
-            if (typeof summary === "string" && summary.trim()) return root.TingyiNotes.stripMarkers(summary);
-          }
-        }
-        const status = await Promise.race([
+        const availability = await Promise.race([
           Summarizer.availability(options),
           wait(800).then(() => ""),
         ]);
-        if (status !== "available") return "";
+        if (!summaryModelPromise) publishSummary({ state: "checked", availability: availability || "" });
+        if (summaryModelPromise) {
+          const ready = await Promise.race([
+            summaryModelPromise,
+            wait(180000).then(() => {
+              publishSummary({ state: "timeout", availability: availability || "", error: "本机摘要模型 180 秒内没有下载完" });
+              return null;
+            }),
+          ]);
+          if (!ready?.summarize) {
+            if (summaryStatus.state !== "error" && summaryStatus.state !== "timeout") {
+              publishSummary({
+                state: "unavailable",
+                availability: availability || "",
+                error: summaryStatus.error || "本机摘要模型没有就绪",
+              });
+            }
+            return "";
+          }
+          const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
+          const summary = await ready.summarize(text);
+          if (typeof summary === "string" && summary.trim()) {
+            publishSummary({ state: "summarized", availability: availability || "", chars: summary.trim().length, preview: summary.trim().slice(0, 240) });
+            return root.TingyiNotes.stripMarkers(summary);
+          }
+          publishSummary({ state: "empty", availability: availability || "", error: "本机摘要模型返回了空文本" });
+          return "";
+        }
+        if (availability !== "available") return "";
         const summarizer = await Summarizer.create(options);
         const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
         const summary = await summarizer.summarize(text);
         summarizer.destroy?.();
         if (typeof summary !== "string") return "";
         return root.TingyiNotes.stripMarkers(summary);
-      } catch {
+      } catch (error) {
+        publishSummary({ state: "error", error: error?.message || String(error) });
         return "";
       }
     }
@@ -1195,10 +1229,10 @@
       }));
       const study = root.TingyiNotes.buildStudy(segments, state.settings?.glossary);
       if (!study.ok) return study;
-      const extra = await Promise.race([
-        polishTranscript(segments.map((segment) => ({ text: segment.source }))),
-        wait(1200).then(() => ""),
-      ]);
+      const polishing = polishTranscript(segments.map((segment) => ({ text: segment.source })));
+      const extra = summaryModelPromise
+        ? await polishing
+        : await Promise.race([polishing, wait(1200).then(() => "")]);
       if (!extra) {
         await translateStudyFields(study);
         const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
