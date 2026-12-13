@@ -1409,6 +1409,18 @@ const letterLines = packedPrevious.slice();
 letterLines[45] = `She wrote the letter before lunch. ${longPad}`;
 const letterAttach = globalThis.TingyiTranslate.planContextRequests(letterLines, "She wrote the letter before.", 12000).find((plan) => plan.omittedAttach);
 assert(letterAttach && letterAttach.text === "She wrote the letter before lunch.", letterAttach && letterAttach.text);
+const pronounLines = packedPrevious.slice();
+pronounLines[45] = `They discussed the example beside the river. ${longPad}`;
+const pronounAttach = globalThis.TingyiTranslate.planContextRequests(pronounLines, "They discussed it beside the river.", 12000).find((plan) => plan.omittedAttach);
+assert(pronounAttach && pronounAttach.text === "They discussed the example beside the river.", pronounAttach && pronounAttach.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(pronounLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside discussed it");
+assert(!globalThis.TingyiTranslate.planContextRequests(pronounLines, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside discussed it");
+const morningLines = packedPrevious.slice();
+morningLines[45] = `The lecturer names the vessel Mira in the morning. ${longPad}`;
+const morningAttach = globalThis.TingyiTranslate.planContextRequests(morningLines, "The lecturer names it in the morning.", 12000).find((plan) => plan.omittedAttach);
+assert(morningAttach && morningAttach.text === "The lecturer names the vessel Mira in the morning.", morningAttach && morningAttach.text);
+assert(!globalThis.TingyiTranslate.planContextRequests(morningLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside names it");
+assert(!globalThis.TingyiTranslate.planContextRequests(morningLines, "This vessel is ready.", 12000).some((plan) => plan.omittedAttach), "this vessel stays beside names it");
 assert(!globalThis.TingyiTranslate.planContextRequests(grainLines, "The grain is dry.", 12000).some((plan) => plan.omittedAttach && /carried grain/.test(plan.text)), "grain as subject stays");
 const grainOnly = Array.from({ length: 90 }, (_, index) => (
   index === 45 ? `The vessel carried grain across the lake. ${longPad}` : `Sentence ${index} stays in the original wording about the afternoon light.`
