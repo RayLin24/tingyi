@@ -1293,21 +1293,6 @@
       }
     }
 
-    async function chapterPoints(sourceText, target) {
-      const raw = await polishTranscript([{ text: sourceText }]);
-      if (!raw) return [];
-      const bodies = root.TingyiNotes.stripMarkers(raw).split("\n").map((line) => line.replace(/^[-*]\s*/, "").trim()).filter(Boolean).slice(0, 3);
-      if (!bodies.length) return [];
-      if (root.TingyiLang.sameLanguage("en", target)) return bodies;
-      const translated = await root.TingyiTranslate.translateLines(bodies, {
-        source: "en",
-        target,
-        glossary: state.settings?.glossary,
-        translateText: (text) => translateText(text, "en"),
-      });
-      return translated.map((line) => root.TingyiNotes.stripMarkers(line).replace(/^[-*]\s*/, "").trim()).filter(Boolean);
-    }
-
     async function translateStudyFields(study) {
       const target = state.settings?.targetLang || "zh-CN";
       const source = state.sourceLang || "en";
@@ -1434,9 +1419,7 @@
           .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
           .map((segment) => root.TingyiNotes.stripMarkers(segment.source))
           .filter(Boolean);
-        const source = sourceLines.join(" ");
         if (!sourceLines.length) continue;
-        const points = await chapterPoints(source, target);
         const translatedLines = await root.TingyiTranslate.translateLines(sourceLines, {
           source: state.sourceLang || "en",
           target,
@@ -1444,14 +1427,13 @@
           translateText: (text) => translateText(text, state.sourceLang || "en"),
         });
         const referent = root.TingyiNotes.referentOf(translatedLines);
-        const resolved = points.map((point) => root.TingyiNotes.resolvePronoun(point, referent));
-        const bullets = root.TingyiNotes.keepGrounded(resolved, translatedLines)
-          .map((point) => root.TingyiNotes.resolvePronoun(point, referent))
+        const bullets = translatedLines
+          .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
           .filter(Boolean);
         if (!bullets.length) continue;
         chapter.title = bullets[0];
         chapter.bullets = bullets;
-        chapter.source = resolved.some((point) => root.TingyiNotes.groundedPoint(point, translatedLines)) ? "summarizer" : "translation";
+        chapter.source = "translation";
         rewritten += 1;
       }
       if (rewritten) study.chapterMethod = "summarizer";
@@ -1459,6 +1441,7 @@
       if (study.method === "summarizer") {
         study.overview = root.TingyiNotes.overviewFrom(study.chapters);
         study.excerpt = "";
+        root.TingyiNotes.fluentChapters(study);
       }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
       return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };

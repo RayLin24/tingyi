@@ -407,6 +407,23 @@ const otherOverview = globalThis.TingyiNotes.overviewFrom([
 assert(otherOverview.includes("小提琴部分会在音乐会开始前调好曲调"), otherOverview);
 assert(otherOverview.includes("指挥会把序曲指挥棒举起来"), otherOverview);
 assert(otherOverview.includes("过运河只能走石拱门") && !otherOverview.includes("它"), otherOverview);
+const fluentStudy = globalThis.TingyiNotes.fluentChapters({
+  chapters: [
+    { title: "小提琴部分在音乐会前进行曲调。", bullets: ["指挥举起序曲指挥棒。"] },
+    { title: "陶工在轮子上塑造粘土。", bullets: ["窑炉将粘土烧制直至其变硬。"] },
+    { title: "法国大革命始于巴黎巴士底狱。", bullets: ["议会宣布了公民的权利。"] },
+    { title: "老桥是过河的唯一通道。", bullets: [] },
+  ],
+});
+const fluentMarkdown = toMarkdown({ ok: true, method: "summarizer", overview: "概要", excerpt: "", terms: [], chapters: fluentStudy.chapters }, "笔记");
+assert(fluentMarkdown.includes("小提琴部分会在音乐会开始前调好曲调"), fluentMarkdown);
+assert(fluentMarkdown.includes("指挥会把序曲指挥棒举起来"), fluentMarkdown);
+assert(fluentMarkdown.includes("窑炉会把粘土烧到变硬"), fluentMarkdown);
+assert(!fluentMarkdown.includes("进行曲调") && !fluentMarkdown.includes("烧制直至") && !fluentMarkdown.includes("由指挥举起"), fluentMarkdown);
+assert(fluentMarkdown.includes("法国大革命始于巴黎巴士底狱"), fluentMarkdown);
+assert(fluentMarkdown.includes("议会宣布了公民的权利"), fluentMarkdown);
+assert(fluentMarkdown.includes("老桥是过河的唯一通道"), fluentMarkdown);
+assert(!fluentMarkdown.includes("红光来…"), fluentMarkdown);
 const duplicated = toMarkdown({
   ok: true,
   method: "summarizer",
