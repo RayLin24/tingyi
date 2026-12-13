@@ -575,8 +575,8 @@ assert(vesselFinal[0] === "讲师命名为米拉的船已经准备好了。", ve
 for (const [line, expected] of [
   ["The same vessel is ready.", "The same vessel that the lecturer names the vessel Mira is ready."],
   ["The named vessel is ready.", "The named vessel that the lecturer names the vessel Mira is ready."],
-  ["The vessel's deck is wet.", "The vessel (the lecturer names the vessel Mira)'s deck is wet."],
-  ["After lunch the same vessel leaves.", "After lunch the same vessel (the lecturer names the vessel Mira) leaves."],
+  ["The vessel's deck is wet.", "The deck of the vessel that the lecturer names the vessel Mira is wet."],
+  ["After lunch the same vessel leaves.", "After lunch the same vessel that the lecturer names the vessel Mira leaves."],
 ]) {
   const attach = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).find((plan) => plan.omittedAttach);
   assert(attach && attach.text === expected && attach.name === "Mira", attach && attach.text);
