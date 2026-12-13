@@ -1401,6 +1401,14 @@ const grainAttach = globalThis.TingyiTranslate.planContextRequests(grainLines, "
 assert(grainAttach && grainAttach.text.includes("The vessel that") && !grainAttach.text.includes("carried grain"), grainAttach && grainAttach.text);
 const storedGrain = globalThis.TingyiTranslate.planContextRequests(grainLines, "They stored the grain.", 12000).find((plan) => plan.omittedAttach);
 assert(storedGrain && storedGrain.text === "They stored the grain (the vessel carried grain across the lake).", storedGrain && storedGrain.text);
+const besideLines = packedPrevious.slice();
+besideLines[45] = `They discussed the example beside the river. ${longPad}`;
+const besideAttach = globalThis.TingyiTranslate.planContextRequests(besideLines, "They discussed the example beside.", 12000).find((plan) => plan.omittedAttach);
+assert(besideAttach && besideAttach.text === "They discussed the example beside the river.", besideAttach && besideAttach.text);
+const letterLines = packedPrevious.slice();
+letterLines[45] = `She wrote the letter before lunch. ${longPad}`;
+const letterAttach = globalThis.TingyiTranslate.planContextRequests(letterLines, "She wrote the letter before.", 12000).find((plan) => plan.omittedAttach);
+assert(letterAttach && letterAttach.text === "She wrote the letter before lunch.", letterAttach && letterAttach.text);
 assert(!globalThis.TingyiTranslate.planContextRequests(grainLines, "The grain is dry.", 12000).some((plan) => plan.omittedAttach && /carried grain/.test(plan.text)), "grain as subject stays");
 const grainOnly = Array.from({ length: 90 }, (_, index) => (
   index === 45 ? `The vessel carried grain across the lake. ${longPad}` : `Sentence ${index} stays in the original wording about the afternoon light.`
