@@ -592,9 +592,11 @@ for (const line of ["The other vessel is ready.", "The new vessel is ready.", "O
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The deck is wet.", 12000).some((plan) => plan.omittedAttach), "deck stays without a part link");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "Mira's cabin is small.", 12000).some((plan) => plan.omittedAttach), "name possessive stays");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The vessel's upper deck remains wet.", 12000).some((plan) => plan.omittedAttach), "unparsed possessive stays");
-for (const line of ["What the lecturer names is ready.", "What the teacher names is ready.", "What names is ready.", "I know what the lecturer names.", "What the baby named is cute.", "I want to sail at dawn.", "To sail at dawn is the plan."]) {
+for (const line of ["What the lecturer names is ready.", "What the teacher names is ready.", "What names is ready.", "I know what the lecturer names.", "What the baby named is cute.", "I want to sail at dawn.", "To sail at dawn is the plan.", "The naming of the child surprised everyone.", "The naming ceremony ended.", "The naming students arrived."]) {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 }
+const namingEvent = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The naming surprised everyone.", 12000).find((plan) => plan.omittedAttach);
+assert(namingEvent && namingEvent.text === "The lecturer naming the vessel Mira surprised everyone." && namingEvent.name === "Mira", namingEvent && namingEvent.text);
 const sailLinesForInfinitive = packedPrevious.slice();
 sailLinesForInfinitive[41] = "The vessel sails toward the harbor.";
 const infinitive = globalThis.TingyiTranslate.planContextRequests(sailLinesForInfinitive, "To sail at dawn is the plan.", 12000).find((plan) => plan.omittedAttach);
