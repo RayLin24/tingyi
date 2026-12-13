@@ -1512,6 +1512,17 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const andStopped = globalThis.TingyiTranslate.planContextRequests(shortNaming, "And the lecturer stopped.", 12000).find((plan) => plan.omittedAttach);
+assert(andStopped && andStopped.text === "The lecturer names the vessel Mira, and the lecturer stopped.", andStopped && andStopped.text);
+for (const line of ["And the lecturer stopped yesterday.", "And the lecturer quickly stopped.", "And the weather is cold.", "And the sky is clear.", "And the market is closed.", "And the crew waits.", "And that point is important.", "That point is important.", "This vessel is ready.", "The lecturer continues.", "The weather is cold."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /and the lecturer stopped/.test(plan.text) && line !== "And the lecturer stopped."), line);
+}
+const andAndLate = shortNaming.slice();
+andAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(andAndLate, "And the lecturer stopped.", 12000).some((plan) => plan.omittedAttach), "and stays with two lecturer clauses");
+const andLateOnly = shortNaming.slice();
+andLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(andLateOnly, "And the lecturer stopped.", 12000).some((plan) => plan.omittedAttach), "late does not fill and");
 const asWell = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stopped as well.", 12000).find((plan) => plan.omittedAttach);
 assert(asWell && asWell.text === "The lecturer names the vessel Mira. The lecturer stopped as well.", asWell && asWell.text);
 for (const line of ["The lecturer stopped as well yesterday.", "The lecturer stopped as well as the crew.", "The lecturer quickly stopped as well.", "The weather is cold as well.", "The sky is clear as well.", "The market is closed as well.", "The crew waits as well.", "That point is important as well.", "The lesson is long as well.", "That point is important.", "The weather is cold.", "The lecturer continues.", "This vessel is ready.", "The lecturer quickly stopped then."]) {
