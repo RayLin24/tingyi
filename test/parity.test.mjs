@@ -1478,6 +1478,16 @@ assert(!globalThis.TingyiTranslate.planContextRequests(whichAndLate, "Which is w
 const whichLateOnly = shortNaming.slice();
 whichLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(whichLateOnly, "Which is why the lecturer stops.", 12000).some((plan) => plan.omittedAttach), "late is not the which antecedent");
+const duringLines = shortNaming.slice();
+duringLines[45] = `The lecturer names the vessel Mira during the lesson. ${longPad}`;
+const duringLesson = globalThis.TingyiTranslate.planContextRequests(duringLines, "The lesson is long.", 12000).find((plan) => plan.omittedAttach);
+assert(duringLesson && duringLesson.text === "The lesson (The lecturer names the vessel Mira during the lesson) is long.", duringLesson && duringLesson.text);
+for (const line of ["The quiet lesson is long.", "During the lesson the crew waits.", "The lesson continues.", "The market is closed.", "The grain is dry.", "That point is important.", "The weather is cold.", "Students remember the example.", "The crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(duringLines, line, 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), line);
+}
+const twoDuring = duringLines.slice();
+twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
 const saidSo = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer said so.", 12000).find((plan) => plan.omittedAttach);
 assert(saidSo && saidSo.text === "The lecturer said that the lecturer names the vessel Mira.", saidSo && saidSo.text);
 const saysSo = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer says so.", 12000).find((plan) => plan.omittedAttach);
