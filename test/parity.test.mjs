@@ -593,6 +593,7 @@ for (const [bridge, line] of [
   ["The vessel crosses across the river.", "The river is wide."],
   ["The vessel runs into the problem.", "The problem is serious."],
   ["The vessel turns onto the topic.", "The topic is difficult."],
+  ["The vessel sails into the market.", "The market is closed."],
 ]) {
   const lines = packedPrevious.slice();
   lines[41] = bridge;
@@ -610,7 +611,10 @@ for (const [bridge, line] of [
 }
 for (const [line, marker, translated] of [
   ["The deck of the vessel is wet.", "is wet", "甲板（讲师把船命名为米拉）是湿的。"],
+  ["They painted the vessel blue.", "painted the vessel", "他们把船漆成了蓝色。"],
   ["Mira leaves at dawn.", "leaves at dawn", "米拉（讲师把船命名为米拉）黎明离开。"],
+  ["The crew calls Mira later.", "calls Mira", "船员后来叫米拉。"],
+  ["As mentioned, the crew waits.", "the crew waits", "如前所述，船员等待。"],
 ]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
   const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
@@ -626,6 +630,17 @@ for (const [line, marker, translated] of [
     ),
   });
   assert(final[0] === translated, `${line} -> ${final[0]}`);
+}
+for (const line of ["The window is open.", "The sky is clear.", "That point is important."]) {
+  const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
+  assert(!plans.some((plan) => plan.omittedAttach), line);
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: packedPrevious.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
