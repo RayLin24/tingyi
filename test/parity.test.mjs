@@ -409,6 +409,7 @@ assert(otherName.text === "Lumen is the point of this line." && otherName.index 
 const definingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That road is long.", definingOnly).text === "That road is long.", "leave road");
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That lecture is long.", definingOnly).text === "That lecture is long.", "leave lecture");
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That point is important.", definingOnly).text === "That point is important.", "leave point");
 assert(globalThis.TingyiTranslate.resolveFromOmitted("That river is long.", [
   { index: 3, text: "The guide names the river Lumen." },
 ]).text === "Lumen is long.", "named head still resolves");

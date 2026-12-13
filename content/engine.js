@@ -745,17 +745,12 @@
         finalFrom: resolveRequest.usedForCurrent && finalTranslation === resolveRequest.currentLineTranslation
           ? "omitted-resolve-request"
           : "packed-current-request",
-        omittedOriginalParticipated: Boolean(
-          resolveRequest.usedForCurrent
-          && resolveRequest.nameSource === "omitted-original"
-          && finalTranslation
-          && finalTranslation === resolveRequest.currentLineTranslation
-        ),
+        omittedOriginalParticipated: false,
         reason: "",
       };
-      report.reason = report.omittedOriginalParticipated
-        ? `名字来自省略原文序号 ${resolveRequest.resolveIndex}，不是摘要。解析前是「${report.currentBefore}」，解析后是「${report.currentAfter}」。最终译文来自这次解析后的免费翻译。`
-        : "最终译文没有来自省略原文解析后的那一次翻译，不能标成省略原文已经参与当前句。";
+      report.reason = resolveRequest.usedForCurrent
+        ? `解析前是「${report.currentBefore}」，解析后是「${report.currentAfter}」。这是把开头指代换成省略原文里的名字，再翻译换过的句子。省略原文没有进入当前句译文，不能标成省略原文已经参与。`
+        : "最终译文没有使用省略原文，不能标成省略原文已经参与当前句。";
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
     };
