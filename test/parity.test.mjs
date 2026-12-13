@@ -614,7 +614,7 @@ for (const [line, marker, translated] of [
   ["They painted the vessel blue.", "painted the vessel", "他们把船漆成了蓝色。"],
   ["Mira leaves at dawn.", "leaves at dawn", "米拉（讲师把船命名为米拉）黎明离开。"],
   ["The crew calls Mira later.", "calls Mira", "船员后来叫米拉。"],
-  ["As mentioned, the crew waits.", "the crew waits", "如前所述，船员等待。"],
+  ["As mentioned, the vessel is ready.", "As mentioned, the vessel", "如前所述，船已经准备好了。"],
 ]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
   const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
@@ -631,7 +631,16 @@ for (const [line, marker, translated] of [
   });
   assert(final[0] === translated, `${line} -> ${final[0]}`);
 }
-for (const line of ["The window is open.", "The sky is clear.", "That point is important."]) {
+for (const line of [
+  "As mentioned, the crew waits.",
+  "As stated, the crew waits.",
+  "As noted, the crew waits.",
+  "As said, the crew waits.",
+  "As mentioned, the weather changed.",
+  "The window is open.",
+  "The sky is clear.",
+  "That point is important.",
+]) {
   const plans = globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000);
   assert(!plans.some((plan) => plan.omittedAttach), line);
   const stayed = await globalThis.TingyiTranslate.translateLines([line], {
@@ -642,6 +651,15 @@ for (const line of ["The window is open.", "The sky is clear.", "That point is i
   });
   assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
 }
+const unnamed = packedPrevious.slice();
+unnamed[40] = unnamed[0];
+const unnamedMention = await globalThis.TingyiTranslate.translateLines(["As mentioned, the crew waits."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: unnamed.join("\n"),
+  translateText: async (text) => (text === "As mentioned, the crew waits." ? "ORIGINAL" : "REWRITTEN"),
+});
+assert(unnamedMention[0] === "ORIGINAL", unnamedMention[0]);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
