@@ -1225,6 +1225,14 @@ todayLines[45] = `The example marks the old stone tower. ${longPad}`;
 const todayAttach = globalThis.TingyiTranslate.planContextRequests(todayLines, "Students remember the example today.", 12000).find((plan) => plan.omittedAttach);
 assert(todayAttach && todayAttach.text === "Students remember the example (the example marks the old stone tower) today.", todayAttach && todayAttach.text);
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "Students remember the example today.", 12000).some((plan) => plan.omittedAttach), "today does not take the naming sentence");
+for (const [fact, line] of [
+  ["The students marks the old stone tower.", "The students arrived late."],
+  ["The lecturer marks the old stone tower.", "The lecturer arrived late."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  assert(!globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).some((plan) => plan.omittedAttach), line);
+}
 const roadLines = packedPrevious.slice();
 roadLines[45] = `The stone road concerns the old bridge. ${longPad}`;
 const roadAttach = globalThis.TingyiTranslate.planContextRequests(roadLines, "They walked the stone road.", 12000).find((plan) => plan.omittedAttach);
