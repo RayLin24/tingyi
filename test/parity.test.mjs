@@ -539,6 +539,30 @@ const harborFinal = await globalThis.TingyiTranslate.translateLines(["The harbor
   ),
 });
 assert(harborFinal[0] === "港口（讲师把船命名为米拉）是安静的。", harborFinal[0]);
+for (const line of ["The sails are torn.", "Toward the end it fails."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(harborLines, line, 12000).some((plan) => plan.omittedAttach), line);
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: harborLines.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
+}
+const riverLines = packedPrevious.slice();
+riverLines[40] = "The lecturer names the vessel Mira. The lecture keeps talking about the market, the stone road, and the afternoon light over the old town. Detail stays in the original wording so this line stays long enough to cross the free request budget.";
+riverLines[41] = "The vessel crosses the river.";
+const riverPlans = globalThis.TingyiTranslate.planContextRequests(riverLines, "The river is wide.", 12000);
+const riverPacked = riverPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(riverPacked.omittedIndexes.includes(40), riverPacked.omittedIndexes.join(","));
+assert(!riverPlans.some((plan) => plan.omittedAttach), "river does not attach");
+const riverFinal = await globalThis.TingyiTranslate.translateLines(["The river is wide."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: riverLines.join("\n"),
+  translateText: async (text) => (text === "The river is wide." ? "ORIGINAL" : "REWRITTEN"),
+});
+assert(riverFinal[0] === "ORIGINAL", riverFinal[0]);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
