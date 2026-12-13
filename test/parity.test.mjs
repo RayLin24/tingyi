@@ -455,6 +455,26 @@ assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句
 const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
 assert(globalThis.TingyiTranslate.attachItContent("It sails at dawn.", namingOnly).text === "It sails at dawn.", "unconfirmed sail stays");
+for (const [line, expected] of [
+  ["Students remember the example.", "Students remember the example (the lecturer names the vessel Mira)."],
+  ["The crew waits.", "The crew waits (the lecturer names the vessel Mira)."],
+]) {
+  const plans = globalThis.TingyiTranslate.planContextRequests(namingOnly, line, 12000);
+  const attach = plans.find((plan) => plan.omittedAttach);
+  assert(attach && attach.text === expected && attach.nameSource === "omitted-original" && attach.name === "Mira", attach && attach.text);
+  const final = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: namingOnly.map((entry) => entry.text).join("\n"),
+    translateText: async (text) => (text === expected ? "NAMED" : "ORIGINAL"),
+  });
+  assert(final[0] === "NAMED", `${line} -> ${final[0]}`);
+}
+assert(globalThis.TingyiTranslate.resolveFromOmitted("That point is important.", namingOnly).text === "That point is important.", "point stays beside naming");
+assert(!globalThis.TingyiTranslate.planContextRequests(namingOnly, "That point is important.", 12000).some((plan) => plan.omittedAttach || (plan.omittedResolve && plan.text.startsWith("Mira"))), "point is not Mira");
+for (const line of ["It rained all night.", "This vessel is ready.", "That vessel is ready.", "As mentioned, the crew waits."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(namingOnly, line, 12000).some((plan) => plan.omittedAttach), line);
+}
 async function productSailFinal(lines) {
   const plans = globalThis.TingyiTranslate.planContextRequests(lines, "It sails at dawn.", 12000);
   const attach = plans.find((plan) => plan.omittedAttach);
