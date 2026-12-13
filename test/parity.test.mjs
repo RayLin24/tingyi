@@ -690,6 +690,58 @@ const skyBesideWindow = await globalThis.TingyiTranslate.translateLines(["The sk
 assert(skyBesideWindow[0] === "ORIGINAL", skyBesideWindow[0]);
 const riverBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The river is wide.", 12000);
 assert(!riverBesideWindow.some((plan) => plan.omittedAttach), "river stays beside the window fact");
+const longPad = "Detail stays in the original wording. ".repeat(400);
+for (const [fact, line] of [
+  ["The cleaner broke the window last winter.", "The window is open."],
+  ["Nobody mentioned a window in the hall.", "The window is open."],
+  ["The door of the hall was painted green.", "The door is closed."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const plans = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000);
+  const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+  assert(packed.omittedIndexes.includes(45), fact);
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: lines.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
+}
+const bothWindows = packedPrevious.slice();
+bothWindows[45] = `${windowFact} ${longPad}`;
+bothWindows[50] = `The hall has a wide window. ${longPad}`;
+const bothPlans = globalThis.TingyiTranslate.planContextRequests(bothWindows, "The window is open.", 12000);
+const bothPacked = bothPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(bothPacked.omittedIndexes.includes(45) && bothPacked.omittedIndexes.includes(50), bothPacked.omittedIndexes.join(","));
+const bothAttach = bothPlans.find((plan) => plan.omittedAttach);
+assert(bothAttach && bothAttach.text === "The window (the classroom keeps a tall window; the hall has a wide window) is open.", bothAttach && bothAttach.text);
+const mixedWindows = packedPrevious.slice();
+mixedWindows[45] = `${windowFact} ${longPad}`;
+mixedWindows[50] = `Nobody mentioned a window in the hall. ${longPad}`;
+const mixedAttach = globalThis.TingyiTranslate.planContextRequests(mixedWindows, "The window is open.", 12000).find((plan) => plan.omittedAttach);
+assert(mixedAttach && mixedAttach.text === "The window (the classroom keeps a tall window) is open.", mixedAttach && mixedAttach.text);
+for (const line of ["A window is open.", "The windows are open.", "The crew waits."]) {
+  const stayed = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: windowLines.join("\n"),
+    translateText: async (text) => (text === line ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${line} -> ${stayed[0]}`);
+}
+const shortWindow = packedPrevious.slice();
+shortWindow[45] = windowFact;
+const shortPlans = globalThis.TingyiTranslate.planContextRequests(shortWindow, "The window is open.", 12000);
+const shortPacked = shortPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(!shortPacked.omittedIndexes.includes(45), "short window fact is packed");
+assert(!shortPlans.some((plan) => plan.omittedAttach), "packed window fact does not attach");
+const namedWindow = packedPrevious.slice();
+namedWindow[40] = `The lecturer names the window Mira. ${filler}`;
+const namedWindowAttach = globalThis.TingyiTranslate.planContextRequests(namedWindow, "The window is open.", 12000).find((plan) => plan.omittedAttach);
+assert(namedWindowAttach && namedWindowAttach.text === "The window that the lecturer names the window Mira is open.", namedWindowAttach && namedWindowAttach.text);
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
