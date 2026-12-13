@@ -104,19 +104,16 @@ const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} 
 const plans = planContextRequests(longContext, "Now the player starts.", 420);
 assert(plans.length > 1, `plans ${plans.length}`);
 assert(plans.every((plan) => plan.chars <= 420 && plan.chars === plan.text.length), plans.map((plan) => plan.chars).join(","));
-const openingPlan = plans.find((plan) => plan.earliestIndex === 0 && plan.verbatim);
-assert(openingPlan && openingPlan.text.includes(longContext[0]) && !openingPlan.text.includes(";"), openingPlan?.text.slice(0, 120));
-const currentPlan = plans.find((plan) => plan.carriesCurrent);
-assert(currentPlan.verbatim && currentPlan.text.startsWith(longContext[0]) && currentPlan.text.endsWith("Now the player starts."), currentPlan.text.slice(0, 80));
-assert(currentPlan.text.includes(longContext[39]), "latest sentence stays whole");
+const openingPlan = plans.find((plan) => plan.earliestIndex === 0 && plan.verbatim && plan.carriesCurrent);
+assert(openingPlan && openingPlan.text.startsWith(longContext[0]) && openingPlan.text.endsWith("Now the player starts."), openingPlan?.text.slice(0, 120));
+const middlePlan = plans.find((plan) => plan.carriesCurrent && plan.originalIndexes.includes(19));
+assert(middlePlan && middlePlan.text.includes(longContext[19]) && middlePlan.text.endsWith("Now the player starts."), middlePlan?.text.slice(0, 80));
 const covered = new Set();
 plans.forEach((plan) => {
-  plan.text.split("\n").forEach((line) => {
-    const match = /^Sentence (\d+)/.exec(line);
-    if (match) covered.add(Number(match[1]));
-  });
+  (plan.originalIndexes || []).forEach((index) => covered.add(index));
 });
 assert(covered.size === 40, `covered ${[...covered].sort((a, b) => a - b).join(",")}`);
+assert(plans.filter((plan) => plan.carriesCurrent).every((plan) => plan.text.endsWith("Now the player starts.")), "each slice translates the current line");
 assert(!plans.some((plan) => plan.text.includes("Terms:") || plan.text.includes(";")), "no digest");
 const marked = longContext.map((line, index) => (index === 19 ? "ZYMOSCOPE marks the middle of the lecture." : line));
 const markedPlans = planContextRequests(marked, "Now.", 500);
@@ -141,36 +138,42 @@ const logged = await translateLines(["Current sentence."], {
     chars: info.chars,
     verbatim: info.verbatim,
     earliestIndex: info.earliestIndex,
+    originalIndexes: info.originalIndexes,
     carriesCurrent: info.carriesCurrent,
+    usedForCurrent: info.usedForCurrent,
   }),
 });
 assert(logged[0] === "译:Current sentence.", logged[0]);
 assert(contextLog.length > 1, JSON.stringify(contextLog));
-assert(contextLog.some((row) => row.earliestIndex === 0 && row.verbatim === true), JSON.stringify(contextLog));
+assert(contextLog.some((row) => row.earliestIndex === 0 && row.verbatim === true && row.carriesCurrent), JSON.stringify(contextLog));
 assert(contextLog.every((row) => row.chars <= 500 && typeof row.verbatim === "boolean"), JSON.stringify(contextLog));
-const sentContext = new Set();
-await translateLines(["Current sentence."], {
+assert(contextLog.some((row) => row.carriesCurrent && Array.isArray(row.originalIndexes) && row.originalIndexes.includes(19)), "middle rides with the current line");
+const bridgeLines = [
+  "The river market opens at dawn beside the stone road.",
+  "BRIDGEWORD marks the middle of the lecture about the old bridge.",
+  "People cross the road after the market closes for the night.",
+];
+const bridgeLog = [];
+const bridged = await translateLines(["BRIDGEWORD is the point of this line."], {
   source: "en",
   target: "zh-CN",
   glossary: [],
-  contextBefore: longContext.join("\n"),
-  contextBudget: 500,
-  sentContext,
-  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
+  contextBefore: bridgeLines.join("\n"),
+  contextBudget: 120,
+  translateText: async (text) => text.split("\n").map((line) => (
+    line.startsWith("BRIDGEWORD is")
+      ? (text.includes("marks the middle") ? "中段译法：桥词就是这一点。" : "近处译法：桥词就是这一点。")
+      : `译:${line}`
+  )).join("\n"),
+  onContext: (info) => bridgeLog.push({
+    earliestIndex: info.earliestIndex,
+    originalIndexes: info.originalIndexes,
+    usedForCurrent: info.usedForCurrent,
+    carriesCurrent: info.carriesCurrent,
+  }),
 });
-const secondLog = [];
-await translateLines(["Next sentence."], {
-  source: "en",
-  target: "zh-CN",
-  glossary: [],
-  contextBefore: longContext.join("\n"),
-  contextBudget: 500,
-  sentContext,
-  translateText: async (text) => text.split("\n").map((line) => `译:${line}`).join("\n"),
-  onContext: (info) => secondLog.push(info),
-});
-assert(secondLog.some((row) => row.carriesCurrent && row.earliestIndex === 0 && row.verbatim), JSON.stringify(secondLog.map((row) => row.earliestIndex)));
-assert(secondLog.filter((row) => !row.carriesCurrent).length < contextLog.filter((row) => !row.carriesCurrent).length, "middle is not resent in full");
+assert(bridged[0] === "中段译法：桥词就是这一点。", bridged[0]);
+assert(bridgeLog.some((row) => row.usedForCurrent && row.originalIndexes.includes(1)), JSON.stringify(bridgeLog));
 const seenContext = [];
 const withPlayer = await translateLines(["This is the Bilibili player."], {
   source: "en",

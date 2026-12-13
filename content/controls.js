@@ -90,6 +90,12 @@
 
     function update(next) {
       settings = next;
+      if (!container.dataset.systemVoices) {
+        container.dataset.systemVoices = "1";
+        root.TingyiLang.attachSystemVoices?.().then((added) => {
+          if (added?.length) update(settings);
+        });
+      }
       sourceBtn.textContent = root.TingyiLang.labelOf(settings.sourceLang);
       targetBtn.textContent = root.TingyiLang.labelOf(settings.targetLang);
       const voice = root.TingyiLang.findVoice(settings.voice);
@@ -322,7 +328,10 @@
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = label;
-        button.addEventListener("click", () => open(kind));
+        button.addEventListener("click", () => {
+          if (kind === "notes") options.prepareSummary?.();
+          open(kind);
+        });
         row.append(button);
       });
       const hint = document.createElement("p");

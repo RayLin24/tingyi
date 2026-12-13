@@ -9,6 +9,7 @@ if (env.backends?.onnx?.wasm) {
 
 let transcriber = null;
 let loading = null;
+let currentModel = "";
 
 const WHISPER_LANGUAGE = {
   en: "english",
@@ -37,13 +38,22 @@ function whisperLanguage(code) {
   return WHISPER_LANGUAGE[base] || "";
 }
 
-function load() {
-  if (!loading) {
-    loading = pipeline("automatic-speech-recognition", "Xenova/whisper-base", {
+function modelFor(language) {
+  if (!language || language === "english") return "Xenova/whisper-base";
+  return "Xenova/whisper-small";
+}
+
+function load(language) {
+  const model = modelFor(language);
+  if (transcriber && currentModel === model) return Promise.resolve(transcriber);
+  if (!loading || currentModel !== model) {
+    currentModel = model;
+    transcriber = null;
+    loading = pipeline("automatic-speech-recognition", model, {
       quantized: true,
-    }).then((model) => {
-      transcriber = model;
-      return model;
+    }).then((loaded) => {
+      if (currentModel === model) transcriber = loaded;
+      return loaded;
     });
   }
   return loading;
@@ -58,10 +68,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const language = whisperLanguage(message.language);
   const options = { task: "transcribe", return_timestamps: false };
   if (language) options.language = language;
-  // Beam search helps the multilingual model on non-English speech.
-  // English already matches the spoken line with one beam, and stays faster.
-  if (language && language !== "english") options.num_beams = 5;
-  load()
+  // whisper-small with one beam hears 正午; five beams on that model collapsed.
+  // English stays on whisper-base, which already matches the spoken line.
+  load(language)
     .then((model) => model(samples, options))
     .then((result) => sendResponse({ ok: true, text: String(result?.text || "").trim() }))
     .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));

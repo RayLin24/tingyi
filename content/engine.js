@@ -106,6 +106,7 @@
       onChange: (patch) => apply(patch),
       onPreview: (patch) => preview(patch),
       loadStudy: () => currentStudy(),
+      prepareSummary,
       onPlace: () => placeOverlays(),
       onSeek: (time) => seekTo(time),
       copyText: async (text) => {
@@ -579,7 +580,9 @@
       const lang = root.TingyiLang.asrCode(state.settings.targetLang) || state.settings.targetLang;
       const volume = Math.min(1, Math.max(0, Number(state.settings.dubbed) / 100));
       chrome.tts.stop();
-      chrome.tts.speak(text, { lang, rate, volume });
+      const chosen = String(state.settings?.voice || "");
+      const voiceName = chosen.startsWith("system:") ? chosen.slice("system:".length) : "";
+      chrome.tts.speak(text, voiceName ? { lang, rate, volume, voiceName } : { lang, rate, volume });
       state.systemSpeaking = true;
       if (segment) {
         const index = state.segments.indexOf(segment);
@@ -638,7 +641,9 @@
         chars: Number(info?.chars) || String(info?.sent || "").length,
         verbatim: Boolean(info?.verbatim),
         earliestIndex: Number.isInteger(info?.earliestIndex) ? info.earliestIndex : null,
+        originalIndexes: Array.isArray(info?.originalIndexes) ? info.originalIndexes : [],
         carriesCurrent: Boolean(info?.carriesCurrent),
+        usedForCurrent: Boolean(info?.usedForCurrent),
         ok: Boolean(info?.ok),
         returned: Boolean(info?.returned),
         error: String(info?.error || ""),
@@ -720,7 +725,10 @@
       const translated = await translateWindow(index);
       if (gen !== state.gen) return null;
       segment.translated = translated;
-      if (state.useSystemVoice) return { translated, system: true };
+      if (state.useSystemVoice || String(state.settings?.voice || "").startsWith("system:")) {
+        state.useSystemVoice = true;
+        return { translated, system: true };
+      }
       try {
         ensureContext();
         const audio = await edgeSpeak(translated);
@@ -1081,6 +1089,24 @@
       }
     }
 
+    let summaryModelPromise = null;
+
+    function prepareSummary() {
+      if (summaryModelPromise || typeof Summarizer === "undefined") return;
+      const options = {
+        type: "key-points",
+        format: "markdown",
+        length: "medium",
+        expectedInputLanguages: ["en"],
+        outputLanguage: "en",
+      };
+      try {
+        summaryModelPromise = Summarizer.create(options).catch(() => null);
+      } catch {
+        summaryModelPromise = Promise.resolve(null);
+      }
+    }
+
     async function polishTranscript(segments) {
       const Summarizer = globalThis.Summarizer;
       if (!Summarizer || typeof Summarizer.availability !== "function") return "";
@@ -1092,11 +1118,21 @@
         outputLanguage: "en",
       };
       try {
+        if (summaryModelPromise) {
+          const ready = await Promise.race([
+            summaryModelPromise,
+            wait(12000).then(() => null),
+          ]);
+          if (ready?.summarize) {
+            const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
+            const summary = await ready.summarize(text);
+            if (typeof summary === "string" && summary.trim()) return root.TingyiNotes.stripMarkers(summary);
+          }
+        }
         const status = await Promise.race([
           Summarizer.availability(options),
           wait(800).then(() => ""),
         ]);
-        // A missing or still-downloading model must not block the chapter list, and must not start a download.
         if (status !== "available") return "";
         const summarizer = await Summarizer.create(options);
         const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
