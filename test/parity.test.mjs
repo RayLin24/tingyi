@@ -543,6 +543,16 @@ const people = globalThis.TingyiTranslate.recurringTerms([
   "These students understand again.",
 ]);
 assert(!people.includes("students") && !people.includes("understand"), people.join(",") || "none");
+const headCuda = globalThis.TingyiTranslate.recurringTerms([
+  "The cuda is fast.",
+  "The cuda waits.",
+]);
+assert(headCuda.includes("cuda") && !headCuda.includes("kernel"), headCuda.join(",") || "none");
+const tensors = globalThis.TingyiTranslate.recurringTerms([
+  "The tensors map the data.",
+  "The tensors stay small.",
+]);
+assert(tensors.includes("tensors") && !tensors.includes("students"), tensors.join(",") || "none");
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
 const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
