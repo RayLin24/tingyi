@@ -974,6 +974,13 @@ for (const fact of [
   "The example marks the next idea.",
   "The example marks an old concept.",
   "The example marks the first concept.",
+  "The example marks the ancient concept.",
+  "The example points to the quiet theory.",
+  "The example serves as the central rule.",
+  "The example marks the wooden desk.",
+  "The example marks the last idea.",
+  "The example marks the second concept.",
+  "The example marks the main argument.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
