@@ -774,6 +774,25 @@ const timeFinal = await globalThis.TingyiTranslate.translateLines(["The window i
   translateText: async (text) => (text === "The window is open." ? "ORIGINAL" : "REWRITTEN"),
 });
 assert(timeFinal[0] === "ORIGINAL", timeFinal[0]);
+for (const fact of [
+  "The carriage has a window seat.",
+  "The shop has a window display.",
+  "There is a short window of opportunity.",
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const plans = globalThis.TingyiTranslate.planContextRequests(lines, "The window is open.", 12000);
+  const packed = plans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+  assert(packed.omittedIndexes.includes(45), fact);
+  assert(!plans.some((plan) => plan.omittedAttach), fact);
+  const stayed = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: lines.join("\n"),
+    translateText: async (text) => (text === "The window is open." ? "ORIGINAL" : "REWRITTEN"),
+  });
+  assert(stayed[0] === "ORIGINAL", `${fact} -> ${stayed[0]}`);
+}
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
