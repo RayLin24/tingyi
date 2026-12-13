@@ -469,6 +469,19 @@ const upperMira = globalThis.TingyiTranslate.planContextRequests(packedPrevious,
 assert(upperMira && upperMira.text === "MIRA, the vessel that the lecturer names the vessel Mira, was chosen.", upperMira && upperMira.text);
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "mira's cabin is small.", 12000).some((plan) => plan.omittedAttach), "lowercase possessive stays");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside case");
+const adjunctPad = "Detail stays in the original wording. ".repeat(400);
+const adjunctLines = packedPrevious.slice();
+adjunctLines[40] = packedPrevious[41];
+adjunctLines[45] = `The lecturer names the vessel Mira in the morning. ${adjunctPad}`;
+const morningStop = globalThis.TingyiTranslate.planContextRequests(adjunctLines, "The lecturer stopped in the morning.", 12000).find((plan) => plan.omittedAttach);
+assert(morningStop && morningStop.text === "The lecturer stopped in the morning (The lecturer names the vessel Mira in the morning).", morningStop && morningStop.text);
+for (const line of ["The weather is cold in the morning.", "The sky is clear in the morning.", "The market is closed in the morning.", "The lesson is long in the morning.", "That point is important.", "This vessel is ready.", "The lecturer continues."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(adjunctLines, line, 12000).some((plan) => plan.omittedAttach && /in the morning \(The lecturer names/.test(plan.text)), line);
+}
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The lecturer stopped in the morning.", 12000).some((plan) => plan.omittedAttach && /in the morning \(The lecturer/.test(plan.text)), "no morning phrase stays");
+const morningSlow = adjunctLines.slice();
+morningSlow[45] = `The lecturer spoke slowly in the morning. ${adjunctPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(morningSlow, "The lecturer stopped in the morning.", 12000).some((plan) => plan.omittedAttach), "slow morning does not attach");
 assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "This vessel is ready.", 12000).some((plan) => plan.omittedAttach), "this vessel stays beside case");
 const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
 assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
