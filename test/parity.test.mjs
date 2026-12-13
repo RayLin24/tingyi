@@ -973,6 +973,7 @@ for (const fact of [
   "The example marks the old stone library.",
   "The example marks the next idea.",
   "The example marks an old concept.",
+  "The example marks the first concept.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -1164,6 +1165,15 @@ for (const [fact, line] of [
   ["The example marks the old concept before lunch.", "Students remember the example."],
   ["The example points to the old theory from the book.", "Students remember the example."],
   ["The example proves the old idea wrong.", "Students remember the example."],
+  ["The example proves the old idea false.", "Students remember the example."],
+  ["The example proves the old idea correct.", "Students remember the example."],
+  ["The example marks the old concept of freedom.", "Students remember the example."],
+  ["The example points to the old theory about memory.", "Students remember the example."],
+  ["The example marks the old idea as the turning point.", "Students remember the example."],
+  ["The example serves as the old rule for students.", "Students remember the example."],
+  ["The example marks the old concept that the lecturer explained.", "Students remember the example."],
+  ["The example marks the old concept, which the lecturer explained.", "Students remember the example."],
+  ["The example highlights the old lesson date.", "Students remember the example."],
   ["The crew marks the old stone tower.", "The crew waits for the boat."],
   ["The example is painted as the old stone bridge.", "Students remember the example."],
   ["The example is written as the old stone bridge.", "Students remember the example."],
