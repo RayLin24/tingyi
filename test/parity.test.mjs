@@ -1436,6 +1436,13 @@ assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecture
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer names the students in the morning.", 12000).some((plan) => plan.omittedAttach), "names the students stays");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside short naming");
 assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, "The weather is cold.", 12000).some((plan) => plan.omittedAttach), "weather stays beside short naming");
+const becauseNaming = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer stops because of it.", 12000).find((plan) => plan.omittedAttach);
+assert(becauseNaming && becauseNaming.text === "The lecturer stops because the lecturer names the vessel Mira.", becauseNaming && becauseNaming.text);
+const becauseFront = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Because of it, the lecturer stops.", 12000).find((plan) => plan.omittedAttach);
+assert(becauseFront && becauseFront.text === "Because the lecturer names the vessel Mira, the lecturer stops.", becauseFront && becauseFront.text);
+for (const line of ["The weather is cold because of it.", "That point is important because of it.", "Because of it, the weather is cold.", "The lecturer continues.", "The crew waits.", "This vessel is ready."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /because the lecturer names/.test(plan.text)), line);
+}
 assert(!globalThis.TingyiTranslate.planContextRequests(grainLines, "The grain is dry.", 12000).some((plan) => plan.omittedAttach && /carried grain/.test(plan.text)), "grain as subject stays");
 const grainOnly = Array.from({ length: 90 }, (_, index) => (
   index === 45 ? `The vessel carried grain across the lake. ${longPad}` : `Sentence ${index} stays in the original wording about the afternoon light.`
