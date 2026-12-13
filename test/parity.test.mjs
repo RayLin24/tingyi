@@ -1512,6 +1512,19 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const whichVessel = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Which vessel in the harbor is quiet.", 12000).find((plan) => plan.omittedAttach);
+assert(whichVessel && whichVessel.text === "Which vessel in the harbor that the lecturer names the vessel Mira is quiet.", whichVessel && whichVessel.text);
+const whichStopped = globalThis.TingyiTranslate.planContextRequests(shortNaming, "Which vessel stopped.", 12000).find((plan) => plan.omittedAttach);
+assert(whichStopped && whichStopped.text === "Which vessel that the lecturer names the vessel Mira stopped.", whichStopped && whichStopped.text);
+for (const line of ["Which vessel's deck is wet.", "This vessel is ready.", "That vessel is ready.", "That point is important.", "The one stopped.", "The one arrived late.", "Which market is closed?", "What point is important?", "The market is closed.", "The lesson is long.", "The crew is ready.", "The students are ready.", "The lecturer continues.", "The weather is cold."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /^Which vessel that the lecturer/.test(plan.text)), line);
+}
+const whichTwo = shortNaming.slice();
+whichTwo[46] = `The lecturer called the vessel Mira. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(whichTwo, "Which vessel is ready?", 12000).some((plan) => plan.omittedAttach), "which vessel stays with two naming clauses");
+const whichLate = shortNaming.slice();
+whichLate[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(whichLate, "Which vessel stopped.", 12000).some((plan) => plan.omittedAttach), "late does not fill which vessel");
 const theOne = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The one is ready.", 12000).find((plan) => plan.omittedAttach);
 assert(theOne && theOne.text === "The vessel that the lecturer names the vessel Mira is ready.", theOne && theOne.text);
 const choseOne = globalThis.TingyiTranslate.planContextRequests(shortNaming, "They chose the one.", 12000).find((plan) => plan.omittedAttach);
