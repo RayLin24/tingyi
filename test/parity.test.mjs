@@ -997,6 +997,11 @@ for (const fact of [
   "The example serves as the early central rule.",
   "The example marks the very small concept.",
   "The example marks the old small concept.",
+  "The example marks the small long concept.",
+  "The example points to the quiet early theory.",
+  "The example marks the old same idea.",
+  "The example marks the small other story.",
+  "The example marks the old only lesson.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
