@@ -513,6 +513,10 @@ assert(repair("The shop is closed for the night.") === "The shop is closed for t
 assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
 assert(repair("The sky's closed tonight.") === "The sky is clear tonight.", repair("The sky's closed tonight."));
 assert(repair("The water looks closed from here.") === "The water looks clear from here.", "looks closed");
+assert(repair("The train leaves at noon and the sky is clear.") === "The train leaves at noon and the sky is clear.", "english period stays");
+assert(repair("電車は正午に出発します. - 空は晴れています。") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します. - 空は晴れています。"));
+assert(repair("電車は正午に出発します空は晴れています") === "電車は正午に出発します。空は晴れています。", repair("電車は正午に出発します空は晴れています"));
+assert(repair("ますます良い") === "ますます良い", "no split inside ますます");
 const down = globalThis.TingyiASR.resample(new Float32Array([0, 0, 1, 1, 0, 0]), 48000, 16000);
 assert(down.length === 2, `resample ${down.length}`);
 
