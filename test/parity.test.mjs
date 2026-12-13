@@ -565,6 +565,15 @@ const loss = globalThis.TingyiTranslate.recurringTerms([
   "The loss stays high.",
 ]);
 assert(!loss.includes("loss"), loss.join(",") || "none");
+const headOrdinary = globalThis.TingyiTranslate.recurringTerms([
+  "The idea is simple.",
+  "The idea is clear.",
+  "The area is large.",
+  "The area is quiet.",
+  "The data is small.",
+  "The data is ready.",
+]);
+assert(!headOrdinary.includes("idea") && !headOrdinary.includes("area") && !headOrdinary.includes("data"), headOrdinary.join(",") || "none");
 const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
 assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
 const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
