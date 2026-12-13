@@ -958,6 +958,19 @@ for (const fact of [
   "The example points to the old stone road.",
   "The example highlights the old stone gate.",
   "The example marks the old stone house.",
+  "The example marks the old concept.",
+  "The example points to the old theory.",
+  "The example serves as the old rule.",
+  "The example demonstrates the old principle.",
+  "The example outlines the old claim.",
+  "The example reveals the hidden definition.",
+  "The example marks the old symbol.",
+  "The example summarizes the old concept.",
+  "The example marks the old stone city.",
+  "The example points to the old town.",
+  "The example serves as the old station.",
+  "The example marks the old river.",
+  "The example marks the old stone library.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -977,6 +990,20 @@ for (const fact of [
   const attach = globalThis.TingyiTranslate.planContextRequests(lines, "The example is useful.", 12000).find((plan) => plan.omittedAttach);
   const expected = `The example (${fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase())}) is useful.`;
   assert(attach && attach.text === expected, attach && attach.text);
+}
+for (const [fact, line] of [
+  ["The example marks the old stone tower.", "The example is important."],
+  ["The example points to the old stone tower.", "The example is important."],
+  ["The example marks the old stone tower.", "The example is clear."],
+  ["The example marks the old stone tower.", "The example is careful."],
+  ["The example summarizes the old stone tower.", "The example is important."],
+  ["The crew marks the old stone tower.", "The crew remembers the example."],
+]) {
+  const lines = packedPrevious.slice();
+  lines[45] = `${fact} ${longPad}`;
+  const attach = globalThis.TingyiTranslate.planContextRequests(lines, line, 12000).find((plan) => plan.omittedAttach);
+  const clause = fact.replace(/[.。]\s*$/, "").replace(/^[A-Z]/, (letter) => letter.toLowerCase());
+  assert(attach && attach.text.includes(`(${clause})`), attach && attach.text);
 }
 for (const [fact, line, expected] of [
   ["The crew summarizes the old stone tower.", "The crew waits.", "The crew (the crew summarizes the old stone tower) waits."],
@@ -1128,6 +1155,8 @@ for (const [fact, line] of [
   ["The crew proves the old stone tower.", "The crew waits."],
   ["The sky marks the old stone tower.", "The sky is clear."],
   ["The sky points toward the old stone tower.", "The sky is clear."],
+  ["The example marks the old poem with a pencil.", "Students remember the example."],
+  ["The example points to the old story on the wall.", "Students remember the example."],
   ["The example is painted as the old stone bridge.", "Students remember the example."],
   ["The example is written as the old stone bridge.", "Students remember the example."],
   ["The crew carries three heavy boxes.", "The crew waits."],
