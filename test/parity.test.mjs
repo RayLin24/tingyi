@@ -896,6 +896,7 @@ for (const fact of [
   "The example shows the bridge.",
   "The example means rain.",
   "The example describes a bridge.",
+  ...["showed", "described", "meant", "explained"].map((verb) => `The example ${verb} the old stone bridge.`),
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
@@ -926,6 +927,16 @@ for (const [fact, line] of [
   ["The example was painted bright blue yesterday.", "Students remember the example."],
   ["The example stayed closed all morning.", "Students remember the example."],
   ["The market sold fresh bread yesterday morning.", "The market is closed."],
+  ["The example holds a pencil.", "Students remember the example."],
+  ["The example contains a typo.", "Students remember the example."],
+  ["The example costs three dollars.", "Students remember the example."],
+  ["The example follows the diagram.", "Students remember the example."],
+  ["The example belongs to the teacher.", "Students remember the example."],
+  ["The market sells fresh bread.", "The market is closed."],
+  ["The lecture mentions a quiet harbor.", "The lecture is long."],
+  ["The crew forgot the watch.", "The crew waits."],
+  ["The crew lost a watch.", "The crew waits."],
+  ["The crew checked the watch.", "The crew waits."],
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
