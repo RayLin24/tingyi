@@ -449,22 +449,25 @@ const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That rem
   ),
 });
 assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
-const itPlan = globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It sails at dawn.", 12000)
-  .find((plan) => plan.omittedAttach);
-assert(itPlan && itPlan.text === "The vessel that the lecturer names the vessel Mira sails at dawn.", itPlan && itPlan.text);
-assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "It is a nice day.", 12000).some((plan) => plan.omittedAttach), "copula it does not attach");
-assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The sky is clear.", 12000).some((plan) => plan.omittedAttach), "sky does not attach");
-const itFinal = await globalThis.TingyiTranslate.translateLines(["It sails at dawn."], {
+["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
+  assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
+});
+const namingOnly = [{ index: 40, text: "The lecturer names the vessel Mira." }];
+assert(globalThis.TingyiTranslate.attachItContent("It rained all night.", namingOnly).text === "It rained all night.", "rain stays");
+assert(globalThis.TingyiTranslate.attachItContent("It sails at dawn.", namingOnly).text === "It sails at dawn.", "unconfirmed sail stays");
+const confirmedIt = globalThis.TingyiTranslate.attachItContent("It sails at dawn.", [
+  { index: 40, text: "The lecturer names the vessel Mira." },
+  { index: 41, text: "The vessel sails toward the harbor." },
+]);
+assert(confirmedIt.text === "The vessel that the lecturer names the vessel Mira sails at dawn.", confirmedIt.text);
+assert(confirmedIt.text.includes("names the vessel") && confirmedIt.text.includes("sails at dawn"), confirmedIt.text);
+const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
   target: "zh-CN",
   contextBefore: packedPrevious.join("\n"),
-  translateText: async (text) => (
-    text.includes("The vessel that") && text.includes("sails at dawn")
-      ? "讲师将其命名为“米拉”的船只在黎明起航。"
-      : "它在黎明时起航。"
-  ),
+  translateText: async (text) => (text === "It rained all night." ? "整夜都在下雨。" : "讲师将其命名为“米拉”的船只整夜都在下雨。"),
 });
-assert(itFinal[0] === "讲师将其命名为“米拉”的船只在黎明起航。", itFinal[0]);
+assert(rainFinal[0] === "整夜都在下雨。", rainFinal[0]);
 const terms = globalThis.TingyiTranslate.recurringTerms([
   "The GPU trains the model.",
   "The GPU is fast today.",
