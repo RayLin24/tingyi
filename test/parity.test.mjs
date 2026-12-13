@@ -1512,6 +1512,17 @@ for (const line of ["The quiet lesson is long.", "During the lesson the crew wai
 const twoDuring = duringLines.slice();
 twoDuring[46] = `The crew waited during the lesson. ${longPad}`;
 assert(!globalThis.TingyiTranslate.planContextRequests(twoDuring, "The lesson is long.", 12000).some((plan) => plan.omittedAttach && /during the lesson/.test(plan.text)), "two during clauses stay");
+const copulaReady = globalThis.TingyiTranslate.planContextRequests(shortNaming, "The lecturer is ready.", 12000).find((plan) => plan.omittedAttach);
+assert(copulaReady && copulaReady.text === "The lecturer that names the vessel Mira is ready.", copulaReady && copulaReady.text);
+for (const line of ["The lecturers are ready.", "The old lecturer is ready.", "The lecturer is ready as well.", "The lecturer is ready then.", "And the lecturer is ready.", "The lecturer continues.", "The lecturer stopped.", "The lecturer waits.", "The weather is cold.", "The sky is clear.", "The market is closed.", "The lesson is long.", "The crew is ready.", "That point is important.", "This vessel is ready.", "That vessel is ready.", "The naming is important.", "It is a nice day."]) {
+  assert(!globalThis.TingyiTranslate.planContextRequests(shortNaming, line, 12000).some((plan) => plan.omittedAttach && /that names the vessel Mira is/.test(plan.text)), line);
+}
+const copulaAndLate = shortNaming.slice();
+copulaAndLate[46] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(copulaAndLate, "The lecturer is ready.", 12000).some((plan) => plan.omittedAttach), "copula stays with two lecturer clauses");
+const copulaLateOnly = shortNaming.slice();
+copulaLateOnly[45] = `The lecturer arrived late after lunch. ${longPad}`;
+assert(!globalThis.TingyiTranslate.planContextRequests(copulaLateOnly, "The lecturer is ready.", 12000).some((plan) => plan.omittedAttach), "late does not fill a copula");
 const andStopped = globalThis.TingyiTranslate.planContextRequests(shortNaming, "And the lecturer stopped.", 12000).find((plan) => plan.omittedAttach);
 assert(andStopped && andStopped.text === "The lecturer names the vessel Mira, and the lecturer stopped.", andStopped && andStopped.text);
 for (const line of ["And the lecturer stopped yesterday.", "And the lecturer quickly stopped.", "And the weather is cold.", "And the sky is clear.", "And the market is closed.", "And the crew waits.", "And that point is important.", "That point is important.", "This vessel is ready.", "The lecturer continues.", "The weather is cold."]) {
