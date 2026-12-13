@@ -878,14 +878,10 @@
     }
 
     function playBuffer(buffer, segment, video) {
-      const wordPace = segment.words?.length
-        ? root.TingyiSegment.dubPace(segment.words, video.currentTime, buffer.duration)
-        : null;
-      const slot = Math.max(0.3, segment.end - segment.start);
-      const offsetVideo = Math.max(0, video.currentTime - segment.start);
-      const natural = buffer.duration / slot;
-      const fit = wordPace ? wordPace.fit : (natural < 0.92 ? 1 : Math.min(natural, 1.45));
-      const audioOffset = wordPace ? wordPace.offset : offsetVideo * fit;
+      const clock = root.TingyiSegment.playbackClock(segment, video.currentTime, buffer.duration);
+      const fit = clock.fit;
+      const audioOffset = clock.offset;
+      segment.playback = { source: clock.source, fit, offset: audioOffset, at: video.currentTime };
       if (audioOffset >= buffer.duration - 0.04) {
         state.finished = state.segments.indexOf(segment);
         return;

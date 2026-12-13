@@ -472,6 +472,17 @@ const ordinaryTerms = globalThis.TingyiTranslate.recurringTerms(["A small detail
 assert(!ordinaryTerms.includes("detail") && !ordinaryTerms.includes("small") && !ordinaryTerms.includes("[object Set]"), ordinaryTerms.join(",") || "none");
 const scheduleTerms = globalThis.TingyiTranslate.recurringTerms(["The class schedules the lab.", "The lab schedules change."]);
 assert(!scheduleTerms.includes("schedules") && !scheduleTerms.includes("schedule"), scheduleTerms.join(",") || "none");
+const shaped = globalThis.TingyiTranslate.recurringTerms([
+  "The kernel is fast.",
+  "The kernel waits.",
+  "The latency stays low.",
+  "The latency stays high.",
+]);
+assert(!shaped.includes("kernel") && !shaped.includes("latency"), shaped.join(",") || "none");
+const namedOnce = globalThis.TingyiTranslate.recurringTerms(["The lecturer names the vessel Mira."]);
+assert(namedOnce.includes("Mira"), namedOnce.join(",") || "none");
+const bareOnce = globalThis.TingyiTranslate.recurringTerms(["Mira appears once."]);
+assert(!bareOnce.includes("Mira"), bareOnce.join(",") || "none");
 const merged = globalThis.TingyiTranslate.mergeGlossary(
   [{ source: "GPU", target: "显卡" }],
   [{ source: "GPU", target: "图形处理器" }, { source: "transformer", target: "变换器" }],
@@ -540,6 +551,10 @@ assert(gapCue[0].words[0].start === 1 && gapCue[0].words[0].end === 1.2 && gapCu
 const gapSentence = globalThis.TingyiSegment.segmentCues(gapCue);
 const gapElapsed = globalThis.TingyiSegment.speechElapsed(gapSentence[0].words, 2);
 assert(gapSentence[0].words[0].end === 1.2 && Math.abs(gapElapsed - 0.2) < 1e-9, `${gapElapsed} ${JSON.stringify(gapSentence[0].words)}`);
+const clock = globalThis.TingyiSegment.playbackClock(gapSentence[0], 2, 1.4);
+const plainClock = globalThis.TingyiSegment.playbackClock(globalThis.TingyiSegment.segmentCues(plainCue)[0], 1.4, 1.4);
+assert(clock.source === "words" && Math.abs(clock.offset - 0.29) < 1e-9, JSON.stringify(clock));
+assert(plainClock.source === "sentence" && !globalThis.TingyiSegment.segmentCues(plainCue)[0].words, JSON.stringify(plainClock));
 const markedSentence = globalThis.TingyiSegment.segmentCues(markedCue);
 assert(markedSentence[0].words[0].start === 1.2 && markedSentence[0].start === 1.2, JSON.stringify(markedSentence[0]));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
