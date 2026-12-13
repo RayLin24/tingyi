@@ -1306,8 +1306,7 @@
           });
           summary = root.TingyiNotes.stripMarkers(root.TingyiNotes.withTranslatedSummary(summary, translated));
         }
-        study.excerpt = summary;
-        study.overview = summary;
+        study.modelOverview = summary;
         study.method = "summarizer";
       }
       const target = state.settings?.targetLang || "zh-CN";
@@ -1318,7 +1317,24 @@
           .map((segment) => segment.source)
           .filter(Boolean)
           .join(" ");
-        if (!source) continue;
+        const sourceLines = segments
+          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+          .map((segment) => segment.source)
+          .filter(Boolean);
+        if (!sourceLines.length) continue;
+        if (sourceLines.length === 1) {
+          const [line] = await root.TingyiTranslate.translateLines(sourceLines, {
+            source: state.sourceLang || "en",
+            target,
+            glossary: state.settings?.glossary,
+            translateText: (text) => translateText(text, state.sourceLang || "en"),
+          });
+          chapter.title = line || chapter.title;
+          chapter.bullets = [];
+          chapter.source = "translation";
+          rewritten += 1;
+          continue;
+        }
         const points = await chapterPoints(source, target);
         if (!points.length) continue;
         chapter.title = points[0].slice(0, 42);
@@ -1328,6 +1344,12 @@
       }
       if (rewritten) study.chapterMethod = "summarizer";
       await repairEnglishChapters(study, segments);
+      if (study.method === "summarizer") {
+        // The whole-transcript summary fused the blue sky with the sunset.
+        // One sentence from each chapter keeps those topics apart.
+        study.overview = study.chapters.map((chapter) => chapter.title).filter(Boolean).join("\n");
+        study.excerpt = "";
+      }
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
       return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
     }

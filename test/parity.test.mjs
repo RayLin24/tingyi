@@ -10,6 +10,12 @@ load("../lib/settings.js");
 load("../lib/subs.js");
 load("../lib/translate.js");
 load("../lib/notes.js");
+load("../lib/ja-phoneme.js");
+const phone = globalThis.TingyiJaPhoneme.phonemizeReadings([
+  { reading: "デンシャ" }, { reading: "ハ" }, { reading: "ショウゴ" }, { reading: "ニ" },
+  { reading: "シュッパツ" }, { reading: "シ" }, { reading: "マス" },
+]);
+assert(phone === "deɴɕahaɕoːgoniɕɯppaʦɯɕimasɯ.", phone);
 load("../lib/captions.js");
 load("../lib/segment.js");
 
@@ -33,7 +39,8 @@ assert(counts.voices >= 300, `voices ${counts.voices}`);
 assert(counts.locales >= 140, `locales ${counts.locales}`);
 const japanese = byCode("ja-JP");
 assert(labelOf("ja-JP") === "日本語", japanese.label);
-assert(japanese.voices.length === 2, `ja voices ${japanese.voices.length}`);
+assert(japanese.voices.length === 3, `ja voices ${japanese.voices.length}`);
+assert(japanese.voices.some((voice) => voice.id === "kokoro:jf_alpha" && voice.name === "こころ"), "kokoro");
 assert(japanese.voices.some((voice) => voice.name === "七海" && voice.gender === "female"), "nanami");
 assert(japanese.voices.some((voice) => voice.id === "ja-JP-KeitaNeural" && voice.name === "圭太"), "keita");
 assert(byCode("es-MX").voices.some((voice) => voice.name === "Jorge" && voice.gender === "male"), "jorge");
@@ -280,6 +287,19 @@ assert(topical.ok, topical.reason);
 const blob = topical.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
 assert(blob.includes("光合作用") && blob.includes("法国大革命") && blob.includes("酸面团") && blob.includes("水循环"), blob);
 assert(topical.chapters.every((chapter) => chapter.title && chapter.bullets.length), JSON.stringify(topical.chapters));
+const splitTopics = buildStudy([
+  { start: 0, end: 4, text: "The GPU is fast." },
+  { start: 260, end: 278, text: "The sky is blue because air scatters blue light." },
+  { start: 280, end: 298, text: "Sunset leaves the red light behind." },
+  { start: 320, end: 338, text: "The water cycle includes evaporation, condensation and rain." },
+  { start: 340, end: 358, text: "The old bridge is the only way across the river." },
+], []);
+assert(splitTopics.ok, splitTopics.reason);
+const splitBlob = splitTopics.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`);
+const waterChapter = splitBlob.find((line) => line.includes("water cycle"));
+const bridgeChapter = splitBlob.find((line) => line.includes("bridge"));
+assert(waterChapter && bridgeChapter && waterChapter !== bridgeChapter, splitBlob.join(" | "));
+assert(!waterChapter.includes("bridge") && !bridgeChapter.includes("water"), splitBlob.join(" | "));
 const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
 assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
