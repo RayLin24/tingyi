@@ -816,6 +816,16 @@ for (const fact of [
   "The project has a limited window.",
   "The class has an open window.",
   "There is an available window.",
+  "The session has an open window.",
+  "The lesson has an open window.",
+  "The seminar has an open window.",
+  "The interview has an open window.",
+  "The launch has an open window.",
+  "The launch has a short window.",
+  "The project has an open window.",
+  "The project has a narrow window.",
+  "The deadline has a narrow window.",
+  "The opportunity has a narrow window.",
 ]) {
   const lines = packedPrevious.slice();
   lines[45] = `${fact} ${longPad}`;
