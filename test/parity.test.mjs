@@ -660,6 +660,36 @@ const unnamedMention = await globalThis.TingyiTranslate.translateLines(["As ment
   translateText: async (text) => (text === "As mentioned, the crew waits." ? "ORIGINAL" : "REWRITTEN"),
 });
 assert(unnamedMention[0] === "ORIGINAL", unnamedMention[0]);
+const windowLines = packedPrevious.slice();
+const windowFact = "The classroom keeps a tall window.";
+windowLines[45] = `${windowFact} ${"Detail stays in the original wording. ".repeat(400)}`;
+assert(windowLines[45].length > 12000, String(windowLines[45].length));
+const windowPlans = globalThis.TingyiTranslate.planContextRequests(windowLines, "The window is open.", 12000);
+const windowPacked = windowPlans.find((plan) => plan.carriesCurrent && plan.omittedIndexes);
+assert(windowPacked.omittedIndexes.includes(45) && !windowPacked.originalIndexes.includes(45), windowPacked.omittedIndexes.join(","));
+const windowAttach = windowPlans.find((plan) => plan.omittedAttach);
+assert(windowAttach && windowAttach.text === "The window (the classroom keeps a tall window) is open.", windowAttach && windowAttach.text);
+assert(!windowAttach.text.includes("names the vessel"), windowAttach.text);
+const windowFinal = await globalThis.TingyiTranslate.translateLines(["The window is open."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: windowLines.join("\n"),
+  translateText: async (text) => (
+    text.includes("classroom keeps a tall window") && text.includes("is open")
+      ? "窗户（教室有一扇高窗）开着。"
+      : "ORIGINAL"
+  ),
+});
+assert(windowFinal[0] === "窗户（教室有一扇高窗）开着。", windowFinal[0]);
+const skyBesideWindow = await globalThis.TingyiTranslate.translateLines(["The sky is clear."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: windowLines.join("\n"),
+  translateText: async (text) => (text === "The sky is clear." ? "ORIGINAL" : "REWRITTEN"),
+});
+assert(skyBesideWindow[0] === "ORIGINAL", skyBesideWindow[0]);
+const riverBesideWindow = globalThis.TingyiTranslate.planContextRequests(windowLines, "The river is wide.", 12000);
+assert(!riverBesideWindow.some((plan) => plan.omittedAttach), "river stays beside the window fact");
 assert(!globalThis.TingyiTranslate.planContextRequests(sailLines, "That point is important.", 12000).some((plan) => plan.omittedAttach), "point stays beside sail");
 const rainFinal = await globalThis.TingyiTranslate.translateLines(["It rained all night."], {
   source: "en",
