@@ -298,6 +298,39 @@
       }
     }
 
+    function fillSource(node, segment, fallback) {
+      const active = root.TingyiSegment.wordAt(segment, state.bound?.currentTime);
+      const words = segment?.words;
+      const covered = words?.length
+        && words.map((word) => word.text).join("").replace(/\s+/g, "") === String(segment.text || fallback || "").replace(/\s+/g, "");
+      if (!covered) {
+        node.textContent = segment?.text || fallback || "…";
+        delete sub.dataset.wordStart;
+        delete sub.dataset.wordEnd;
+        return;
+      }
+      if (active) {
+        sub.dataset.wordStart = String(active.start);
+        sub.dataset.wordEnd = String(active.end);
+      } else {
+        delete sub.dataset.wordStart;
+        delete sub.dataset.wordEnd;
+      }
+      node.replaceChildren();
+      words.forEach((word, index) => {
+        if (index) node.append(" ");
+        const current = active && word.start === active.start && word.end === active.end && word.text === active.text;
+        if (!current) {
+          node.append(word.text);
+          return;
+        }
+        const mark = document.createElement("span");
+        mark.className = "ty-word-now";
+        mark.textContent = word.text;
+        node.append(mark);
+      });
+    }
+
     function showSub(segment, partial) {
       const mode = state.settings?.subtitleMode || "bilingual";
       if (mode === "off") {
@@ -308,7 +341,7 @@
       const translated = segment?.translated || partial || "";
       const source = segment?.text || partial || "";
       if (mode === "original") {
-        subMain.textContent = source || "…";
+        fillSource(subMain, segment, source);
         subSource.hidden = true;
       } else if (mode === "translation") {
         subMain.textContent = translated || "…";
@@ -316,7 +349,8 @@
       } else {
         subMain.textContent = translated || "…";
         subSource.hidden = state.skipTranslation || !source;
-        subSource.textContent = state.skipTranslation ? "" : source;
+        if (state.skipTranslation || !source) subSource.textContent = "";
+        else fillSource(subSource, segment, source);
       }
       placeOverlays();
       sub.hidden = false;
@@ -534,10 +568,7 @@
     }
 
     function mergedGlossary() {
-      const manual = state.settings?.glossary || [];
-      const seen = new Set(manual.map((row) => String(row?.source || "").toLowerCase()));
-      const auto = (state.autoGlossary || []).filter((row) => row?.source && !seen.has(String(row.source).toLowerCase()));
-      return manual.concat(auto);
+      return root.TingyiTranslate.mergeGlossary(state.settings?.glossary, state.autoGlossary);
     }
 
     async function ensureAutoGlossary() {
@@ -823,7 +854,9 @@
     }
 
     function speakSystem(text, segment, video) {
-      const remaining = Math.max(0.3, segment ? segment.end - video.currentTime : text.length / 8);
+      const remaining = segment?.words?.length
+        ? Math.max(0.3, root.TingyiSegment.speechSpan(segment.words) - root.TingyiSegment.speechElapsed(segment.words, video.currentTime))
+        : Math.max(0.3, segment ? segment.end - video.currentTime : text.length / 8);
       const estimate = Math.max(0.4, text.length / 4.6);
       const rate = Math.min(1.6, Math.max(0.85, estimate / remaining));
       const lang = root.TingyiLang.asrCode(state.settings.targetLang) || state.settings.targetLang;
@@ -845,11 +878,14 @@
     }
 
     function playBuffer(buffer, segment, video) {
+      const wordPace = segment.words?.length
+        ? root.TingyiSegment.dubPace(segment.words, video.currentTime, buffer.duration)
+        : null;
       const slot = Math.max(0.3, segment.end - segment.start);
       const offsetVideo = Math.max(0, video.currentTime - segment.start);
       const natural = buffer.duration / slot;
-      const fit = natural < 0.92 ? 1 : Math.min(natural, 1.45);
-      const audioOffset = offsetVideo * fit;
+      const fit = wordPace ? wordPace.fit : (natural < 0.92 ? 1 : Math.min(natural, 1.45));
+      const audioOffset = wordPace ? wordPace.offset : offsetVideo * fit;
       if (audioOffset >= buffer.duration - 0.04) {
         state.finished = state.segments.indexOf(segment);
         return;

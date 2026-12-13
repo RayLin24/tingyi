@@ -546,6 +546,10 @@
   line-height: 1.35;
 }
 
+.ty-word-now {
+  color: #ffe08a;
+}
+
 video.ty-hide-cues::cue {
   opacity: 0;
   visibility: hidden;
