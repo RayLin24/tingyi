@@ -110,6 +110,8 @@
     list.forEach((track) => {
       if (track.mode === "disabled") track.mode = "hidden";
     });
+    const fromFile = await cuesFromTrackElements(video, settings);
+    if (fromFile?.cues?.length) return fromFile;
     const cuesReady = list.some((track) => track.cues?.length);
     if (!cuesReady && list.length) {
       await new Promise((resolve) => {
@@ -129,6 +131,10 @@
     }
     const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
     if (found?.cues?.length) return found;
+    return null;
+  }
+
+  async function cuesFromTrackElements(video, settings) {
     const extra = video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [];
     const elements = [...video.querySelectorAll("track"), ...extra];
     for (const element of elements) {
@@ -163,6 +169,7 @@
     if (!bvid) return null;
     const viewResponse = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
       credentials: "include",
+      signal: AbortSignal.timeout(4000),
     });
     const view = await viewResponse.json();
     if (view?.code === -101 || view?.code === -404) {
@@ -176,6 +183,7 @@
     if (!useCid) return null;
     const playerResponse = await fetch(`https://api.bilibili.com/x/player/v2?cid=${useCid}&bvid=${bvid}&aid=${aid}`, {
       credentials: "include",
+      signal: AbortSignal.timeout(4000),
     });
     const player = await playerResponse.json();
     const subs = player?.data?.subtitle?.subtitles || [];

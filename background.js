@@ -87,25 +87,46 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 restoreAllowed();
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === "asr-transcribe") {
-    ensureOffscreen()
-      .then(async () => {
-        let result = null;
-        for (let attempt = 0; attempt < 30; attempt += 1) {
-          try {
-            result = await chrome.runtime.sendMessage({
-              type: "asr-offscreen",
-              audio: message.audio,
-            });
-          } catch (error) {
-            result = { ok: false, error: error?.message || String(error) };
-          }
-          if (result) return result;
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-        return { ok: false, error: "听写页面没有回应" };
+function transcribeOffscreen(audio) {
+  return ensureOffscreen().then(async () => {
+    let result = null;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      try {
+        result = await chrome.runtime.sendMessage({
+          type: "asr-offscreen",
+          audio,
+        });
+      } catch (error) {
+        result = { ok: false, error: error?.message || String(error) };
+      }
+      if (result?.ok || (result && !/没有回应|Receiving end|message channel closed/.test(result.error || ""))) return result;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return result || { ok: false, error: "听写页面没有回应" };
+  });
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "tingyi-asr") return;
+  port.onMessage.addListener((message) => {
+    if (message?.type !== "asr-transcribe") return;
+    transcribeOffscreen(message.audio)
+      .then((result) => {
+        try { port.postMessage(result); } catch { /* the page already moved on */ }
       })
+      .catch((error) => {
+        try { port.postMessage({ ok: false, error: error?.message || String(error) }); } catch { /* gone */ }
+      });
+  });
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "asr-ping") {
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "asr-transcribe") {
+    transcribeOffscreen(message.audio)
       .then((result) => sendResponse(result))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;

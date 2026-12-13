@@ -16,8 +16,8 @@ load("../lib/segment.js");
 const { stats, byCode, voiceFor, labelOf, sameLanguage } = globalThis.TingyiLang;
 const { normalize } = globalThis.TingyiSettings;
 const { parseSrt, parseVtt, parseCaptionFile } = globalThis.TingyiSubs;
-const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext } = globalThis.TingyiTranslate;
-const { buildStudy, toMarkdown, isChatter, stripMarkers, toDocx } = globalThis.TingyiNotes;
+const { protectLines, restore, translateLines, needsPublicPlayerSense, fitContext, packContext, videoDigest } = globalThis.TingyiTranslate;
+const { buildStudy, toMarkdown, isChatter, stripMarkers, toDocx, jpegPagesToPdf } = globalThis.TingyiNotes;
 const { chooseTrack } = globalThis.TingyiCaptions;
 
 function assert(condition, message) {
@@ -101,8 +101,19 @@ assert(JSON.stringify(packedSame) === JSON.stringify(["alpha", "beta", "gamma"])
 const longContext = Array.from({ length: 40 }, (_, index) => `Sentence ${index} about the river bridge market and the old stone road.`);
 const packed = packContext(longContext, "Now the player starts.", 420);
 assert(packed.length > 1 && packed[0].includes(";") && packed[0].includes("Sentence 0"), JSON.stringify(packed[0]));
+assert(/Sentence (1[0-9]|2[0-9])/.test(packed[0]), packed[0]);
 assert(packed[packed.length - 1].includes("Sentence 39"), packed[packed.length - 1]);
 assert(packed.join("\n").length + 1 + "Now the player starts.".length <= 420, String(packed.join("\n").length));
+const digest = videoDigest(longContext, 180);
+assert(digest.includes("Sentence 0") && digest.includes("Sentence 39"), digest);
+assert(/Sentence (19|20)/.test(digest), digest);
+const marked = longContext.map((line, index) => (index === 19 ? "ZYMOSCOPE marks the middle of the lecture." : line));
+const markedDigest = videoDigest(marked, 220);
+assert(markedDigest.includes("ZYMOSCOPE") && markedDigest.includes("Sentence 0"), markedDigest);
+const buried = Array.from({ length: 80 }, (_, index) => `Filler sentence ${index} describes the river bridge market and the old stone road.`);
+[10, 20, 30].forEach((index) => { buried[index] = `ZYMOSCOPE marks point ${index} in the middle of the whole lecture.`; });
+const buriedDigest = videoDigest(buried, 500);
+assert(/zymoscope/i.test(buriedDigest), buriedDigest);
 const seenContext = [];
 const withPlayer = await translateLines(["This is the Bilibili player."], {
   source: "en",
@@ -259,6 +270,10 @@ const repaired = repair(heard);
 assert(repaired === "This is a spoken caption test. The train leaves at noon and the sky is clear.", repaired);
 assert(repair("The shop is closed for the night.") === "The shop is closed for the night.", "shop stays closed");
 assert(repair("The door was closed.") === "The door was closed.", "door stays closed");
+assert(repair("The sky's closed tonight.") === "The sky is clear tonight.", repair("The sky's closed tonight."));
+assert(repair("The water looks closed from here.") === "The water looks clear from here.", "looks closed");
+const down = globalThis.TingyiASR.resample(new Float32Array([0, 0, 1, 1, 0, 0]), 48000, 16000);
+assert(down.length === 2, `resample ${down.length}`);
 
 assert(stripMarkers("这座桥是过河的唯一*途径。") === "这座桥是过河的唯一途径。", "mid asterisk");
 assert(stripMarkers("都会使用这座桥*。") === "都会使用这座桥。", "trailing asterisk");
@@ -283,5 +298,9 @@ const docxText = new TextDecoder().decode(docx);
 assert(docxText.includes("word/document.xml"), "docx part");
 const at = docxText.indexOf("唯一途径");
 assert(at > 0 && !docxText.slice(at - 6, at + 8).includes("*"), docxText.slice(Math.max(0, at - 12), at + 12));
+const pdf = jpegPagesToPdf([{ jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 2, height: 2 }]);
+const pdfText = new TextDecoder().decode(pdf);
+assert(pdfText.startsWith("%PDF-1.4") && pdfText.includes("%%EOF") && pdfText.includes("/DCTDecode"), "pdf header");
+assert(!pdfText.includes("*途径"), "pdf wrapper has no note asterisks");
 
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

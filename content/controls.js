@@ -197,6 +197,15 @@
       search.focus();
     }
 
+    function placePop(anchor) {
+      const host = pop.offsetParent || container;
+      const anchorBox = anchor.getBoundingClientRect();
+      const hostBox = host.getBoundingClientRect();
+      pop.style.top = `${Math.round(anchorBox.bottom - hostBox.top + 6)}px`;
+      pop.style.left = "12px";
+      pop.style.right = "12px";
+    }
+
     function voicePop() {
       closeSheet();
       if (popKind === "voice") {
@@ -206,7 +215,9 @@
       popKind = "voice";
       pop.hidden = false;
       pop.replaceChildren();
-      const voices = root.TingyiLang.voicesFor(settings);
+      placePop(container.querySelector("[data-voice]"));
+      const language = root.TingyiLang.byCode(settings.targetLang);
+      const voices = language?.voices?.length ? language.voices : root.TingyiLang.voicesFor(settings);
       if (!voices.length) {
         const empty = document.createElement("p");
         empty.textContent = "这个语言暂时没有对应音色";
@@ -215,7 +226,7 @@
       }
       voices.forEach((voice) => {
         pop.append(choice(root.TingyiLang.voiceLabel(voice), voice.gender === "male" ? "Male" : "Female", voice.id === settings.voice, () => {
-          options.onChange?.({ voice: voice.id });
+          options.onChange?.({ voice: voice.id, gender: voice.gender });
           closePop();
         }));
       });
