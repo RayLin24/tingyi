@@ -1144,6 +1144,7 @@
           const ready = await Promise.race([
             summaryModelPromise,
             wait(180000).then(() => {
+              if (summaryStatus.state === "summarized" || summaryStatus.state === "ready") return null;
               publishSummary({ state: "timeout", availability: availability || "", error: "本机摘要模型 180 秒内没有下载完" });
               return null;
             }),
@@ -1219,6 +1220,37 @@
       });
     }
 
+    async function repairEnglishChapters(study, segments) {
+      const target = state.settings?.targetLang || "zh-CN";
+      for (const chapter of study.chapters) {
+        const blob = `${chapter.title}\n${(chapter.bullets || []).join("\n")}`;
+        if (/[\u4e00-\u9fff]/.test(blob) && !/[A-Za-z]{6,}/.test(blob)) continue;
+        const source = segments
+          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+          .map((segment) => segment.source)
+          .filter(Boolean);
+        if (!source.length) continue;
+        const translated = await root.TingyiTranslate.translateLines(source, {
+          source: state.sourceLang || "en",
+          target,
+          glossary: state.settings?.glossary,
+          translateText: (text) => translateText(text, state.sourceLang || "en"),
+        });
+        const mini = {
+          ok: true,
+          chapters: [{
+            start: chapter.start,
+            end: chapter.end,
+            title: translated[0] || chapter.title,
+            bullets: translated.slice(1),
+          }],
+        };
+        root.TingyiNotes.condenseStudy(mini);
+        chapter.title = mini.chapters[0].title;
+        chapter.bullets = mini.chapters[0].bullets;
+      }
+    }
+
     async function currentStudy() {
       // Chapter buttons have to appear before a full-video translation returns.
       // Lines already dubbed use that wording. The rest stay on the caption text.
@@ -1236,6 +1268,7 @@
         : await Promise.race([polishing, wait(1200).then(() => "")]);
       if (!extra) {
         await translateStudyFields(study);
+        root.TingyiNotes.condenseStudy(study);
         const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
         return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
       }
@@ -1272,6 +1305,7 @@
         rewritten += 1;
       }
       if (rewritten) study.chapterMethod = "summarizer";
+      await repairEnglishChapters(study, segments);
       const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
       return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
     }

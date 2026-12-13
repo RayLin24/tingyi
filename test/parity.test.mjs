@@ -280,6 +280,14 @@ assert(topical.ok, topical.reason);
 const blob = topical.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
 assert(blob.includes("光合作用") && blob.includes("法国大革命") && blob.includes("酸面团") && blob.includes("水循环"), blob);
 assert(topical.chapters.every((chapter) => chapter.title && chapter.bullets.length), JSON.stringify(topical.chapters));
+const condensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(topical)));
+assert(condensed.method === "condensed" && condensed.overview.startsWith("这段内容分成"), condensed.overview);
+const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
+assert(condensedBlob.includes("光合作用") && condensedBlob.includes("法国大革命") && condensedBlob.includes("酸面团") && condensedBlob.includes("水循环"), condensedBlob);
+const originals = new Set(topics.map((segment) => segment.text.replace(/。$/, "")));
+assert(condensed.chapters.every((chapter) => chapter.bullets.every((bullet) => !originals.has(bullet.replace(/。$/, "")))), condensedBlob);
+const condensedMarkdown = toMarkdown(condensed, "笔记");
+assert(condensedMarkdown.includes("收成新句子") && !condensedMarkdown.includes("字幕原句"), condensedMarkdown.slice(-80));
 
 const chosen = chooseTrack([
   { baseUrl: "https://example.com/en", languageCode: "en", kind: "asr" },
