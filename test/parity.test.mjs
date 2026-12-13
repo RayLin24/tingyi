@@ -287,7 +287,35 @@ assert(condensedBlob.includes("光合作用") && condensedBlob.includes("法国�
 const originals = new Set(topics.map((segment) => segment.text.replace(/。$/, "")));
 assert(condensed.chapters.every((chapter) => chapter.bullets.every((bullet) => !originals.has(bullet.replace(/。$/, "")))), condensedBlob);
 const condensedMarkdown = toMarkdown(condensed, "笔记");
-assert(condensedMarkdown.includes("收成新句子") && !condensedMarkdown.includes("字幕原句"), condensedMarkdown.slice(-80));
+assert(condensedMarkdown.includes("句式改写") && !condensedMarkdown.includes("字幕原句"), condensedMarkdown.slice(-120));
+const duplicated = toMarkdown({
+  ok: true,
+  method: "summarizer",
+  excerpt: "显卡是一种快速计算设备。",
+  overview: "显卡是一种快速计算设备。",
+  terms: [],
+  chapters: [{
+    start: 0,
+    end: 40,
+    title: "显卡是一个快速处理器。",
+    bullets: ["显卡是一个快速处理器。", "本讲座使用显卡来训练小型模型。"],
+    source: "summarizer",
+  }],
+}, "笔记");
+assert(duplicated.includes("## 概要") && !duplicated.includes("## 摘录") && !duplicated.includes("## 本机摘要"), duplicated);
+assert((duplicated.match(/显卡是一个快速处理器/g) || []).length === 1, duplicated);
+assert(duplicated.includes("- 本讲座使用显卡来训练小型模型。"), duplicated);
+const bridge = globalThis.TingyiNotes.condenseStudy({
+  ok: true,
+  chapters: [{
+    start: 320,
+    end: 358,
+    title: "老桥是过河的唯一通道",
+    bullets: ["水循环包括蒸发、凝结和降雨"],
+  }],
+});
+assert(!bridge.chapters[0].bullets.join("").includes("说的是"), bridge.chapters[0].bullets.join(" | "));
+assert(bridge.chapters[0].bullets.some((bullet) => bullet.includes("过河只能走")), bridge.chapters[0].bullets.join(" | "));
 
 const chosen = chooseTrack([
   { baseUrl: "https://example.com/en", languageCode: "en", kind: "asr" },

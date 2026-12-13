@@ -1160,7 +1160,7 @@
             return "";
           }
           const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
-          const summary = await ready.summarize(text);
+          const summary = await summarizeText(ready, text);
           if (typeof summary === "string" && summary.trim()) {
             publishSummary({ state: "summarized", availability: availability || "", chars: summary.trim().length, preview: summary.trim().slice(0, 240) });
             return root.TingyiNotes.stripMarkers(summary);
@@ -1171,13 +1171,24 @@
         if (availability !== "available") return "";
         const summarizer = await Summarizer.create(options);
         const text = segments.map((segment) => segment.text).join("\n").slice(0, 6000);
-        const summary = await summarizer.summarize(text);
+        const summary = await summarizeText(summarizer, text);
         summarizer.destroy?.();
         if (typeof summary !== "string") return "";
         return root.TingyiNotes.stripMarkers(summary);
       } catch (error) {
-        publishSummary({ state: "error", error: error?.message || String(error) });
+        const message = error?.message || String(error);
+        if (summaryStatus.state !== "summarized") publishSummary({ state: "error", error: message });
         return "";
+      }
+    }
+
+    async function summarizeText(model, text) {
+      try {
+        return await model.summarize(text);
+      } catch (error) {
+        if (!/cancel/i.test(error?.message || "")) throw error;
+        await wait(500);
+        return model.summarize(text);
       }
     }
 
@@ -1224,7 +1235,16 @@
       const target = state.settings?.targetLang || "zh-CN";
       for (const chapter of study.chapters) {
         const blob = `${chapter.title}\n${(chapter.bullets || []).join("\n")}`;
-        if (/[\u4e00-\u9fff]/.test(blob) && !/[A-Za-z]{6,}/.test(blob)) continue;
+        const hasChinese = /[\u4e00-\u9fff]/.test(blob);
+        const hasEnglish = /[A-Za-z]{6,}/.test(blob);
+        if (hasChinese && !hasEnglish) continue;
+        if (hasChinese && hasEnglish) {
+          chapter.bullets = (chapter.bullets || []).filter((bullet) => /[\u4e00-\u9fff]/.test(bullet) || !/[A-Za-z]{6,}/.test(bullet));
+          if (/[A-Za-z]{6,}/.test(chapter.title) && !/[\u4e00-\u9fff]/.test(chapter.title) && chapter.bullets[0]) {
+            chapter.title = chapter.bullets[0];
+          }
+          continue;
+        }
         const source = segments
           .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
           .map((segment) => segment.source)
@@ -1248,6 +1268,7 @@
         root.TingyiNotes.condenseStudy(mini);
         chapter.title = mini.chapters[0].title;
         chapter.bullets = mini.chapters[0].bullets;
+        chapter.source = "restate";
       }
     }
 
@@ -1302,6 +1323,7 @@
         if (!points.length) continue;
         chapter.title = points[0].slice(0, 42);
         chapter.bullets = points;
+        chapter.source = "summarizer";
         rewritten += 1;
       }
       if (rewritten) study.chapterMethod = "summarizer";
