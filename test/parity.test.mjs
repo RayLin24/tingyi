@@ -509,6 +509,61 @@ assert(globalThis.TingyiTranslate.bindMention(
   "This vessel is ready.",
   "The lecturer names the vessel Mira during the lecture.",
 ).text === "This vessel is ready.", "summary leaves this vessel");
+const pumpLine = "The pump moves the hidden water through the stone channel tonight.";
+const pumpPrevious = packedPrevious.slice();
+pumpPrevious[42] = `${pumpLine} ${filler}`;
+const pumpLog = [];
+const pumpFinal = await globalThis.TingyiTranslate.translateLines(["The flow continues."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: pumpPrevious.join("\n"),
+  translateText: async (text) => {
+    const flat = String(text || "").replace(/\s+/g, " ").trim();
+    if (!text.includes("\n") && flat.endsWith("The flow continues.") && flat.includes(pumpLine)) {
+      return `泵把隐蔽的水运过石渠。水流还在继续，因为${pumpLine}`;
+    }
+    if (!text.includes("\n") && flat.includes(pumpLine)) return "泵把隐蔽的水运过石渠。";
+    return text.split("\n").map((line) => (line === "The flow continues." ? "水流还在继续。" : `译:${line}`)).join("\n");
+  },
+  onContext: (info) => pumpLog.push(info),
+});
+assert(pumpFinal[0] === `水流还在继续，因为${pumpLine}`, pumpFinal[0]);
+assert(pumpLog.some((row) => row.usedForCurrent && row.omittedAdjacent && String(row.sent || "").includes(pumpLine)), "same-line omitted original supplies the current sentence");
+assert(!globalThis.TingyiTranslate.planContextRequests(pumpPrevious, "The flow continues.", 12000).some((plan) => plan.omittedAttach), "flow does not take a naming attachment");
+const unchangedFlow = await globalThis.TingyiTranslate.translateLines(["The flow continues."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: pumpPrevious.join("\n"),
+  translateText: async (text) => text.split("\n").map((line) => (line === "The flow continues." ? "水流还在继续。" : `译:${line}`)).join("\n"),
+});
+assert(unchangedFlow[0] === "水流还在继续。", unchangedFlow[0]);
+for (const line of ["That point is important.", "This vessel is ready.", "That vessel is ready."]) {
+  const keptLine = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: packedPrevious.join("\n"),
+    translateText: async (text) => {
+      if (!text.includes("\n") && text.endsWith(line)) return `前文。改写了${line}`;
+      if (!text.includes("\n")) return "前文。";
+      return text.split("\n").map((part) => (part === line ? `保持:${line}` : "CTX")).join("\n");
+    },
+  });
+  assert(keptLine[0] === `保持:${line}`, `${line} -> ${keptLine[0]}`);
+}
+const hugeFact = `The archive keeps every earlier page. ${"Page stays in the original wording. ".repeat(800)}`;
+assert(hugeFact.length > 12000, String(hugeFact.length));
+const hugeLines = packedPrevious.slice();
+hugeLines[45] = hugeFact;
+const hugePlans = globalThis.TingyiTranslate.planContextRequests(hugeLines, "The flow continues.", 12000);
+const hugePieces = hugePlans.filter((plan) => plan.omittedSlice && (plan.originalIndexes || []).includes(45));
+const hugeJoined = hugePieces.map((plan) => plan.text.split("\n").slice(0, -1).join("\n")).join("");
+const hugeFlat = hugeJoined.replace(/\s+/g, "");
+const factFlat = hugeFact.replace(/\s+/g, "");
+assert(hugePieces.length > 1, `pieces ${hugePieces.length}`);
+assert(hugeFlat.length >= factFlat.length - hugePieces.length, `${hugeFlat.length} vs ${factFlat.length}`);
+assert(hugeFlat.includes(factFlat.slice(0, 80)) && hugeFlat.includes("Pagestaysintheoriginalwording"), hugeFlat.slice(-80));
+assert(hugePlans.every((plan) => plan.chars <= 12000), hugePlans.filter((plan) => plan.chars > 12000).map((plan) => plan.chars).join(","));
+assert(hugePlans.some((plan) => plan.omittedProse && (plan.originalIndexes || []).includes(45) && plan.text.endsWith("The flow continues.")), "a long piece shares a line with the current sentence");
 ["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 });
