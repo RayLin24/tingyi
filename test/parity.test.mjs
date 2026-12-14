@@ -456,6 +456,59 @@ const attachedFinal = await globalThis.TingyiTranslate.translateLines(["That rem
   ),
 });
 assert(attachedFinal[0] === "讲师将这艘船命名为米拉的言论是这句话的重点。", attachedFinal[0]);
+const remarkUse = [];
+await globalThis.TingyiTranslate.translateLines(["That remark is the point of this line."], {
+  source: "en",
+  target: "zh-CN",
+  contextBefore: packedPrevious.join("\n"),
+  translateText: async (text) => (
+    text.includes("The remark that") && text.includes("names the vessel")
+      ? "讲师把船命名为米拉的那句话是重点。"
+      : "米拉是这句话的重点。"
+  ),
+  onContext: (info) => remarkUse.push(info),
+});
+assert(remarkUse.some((row) => row.usedForCurrent && row.omittedAttach && row.sent.includes("names the vessel")), "final remark uses the omitted sentence");
+assert(!remarkUse.some((row) => row.usedForCurrent && row.omittedResolve), "name-only remark is not the final translation");
+const shortNamed = packedPrevious.slice();
+shortNamed[40] = `They named Mira. ${filler}`;
+const shortRemark = globalThis.TingyiTranslate.planContextRequests(shortNamed, "That remark is the point of this line.", 12000).find((plan) => plan.omittedAttach);
+assert(shortRemark && shortRemark.text === "The remark that they named Mira is the point of this line.", shortRemark && shortRemark.text);
+assert(shortRemark.text.includes("named Mira") && shortRemark.text !== "Mira is the point of this line.", shortRemark.text);
+const summarized = async (line) => {
+  const seen = [];
+  const final = await globalThis.TingyiTranslate.translateLines([line], {
+    source: "en",
+    target: "zh-CN",
+    contextBefore: packedPrevious.join("\n"),
+    summarizeText: async () => "The lecturer names the vessel Mira during the lecture.",
+    translateText: async (text) => {
+      seen.push(text);
+      const last = text.split("\n").pop();
+      return text.split("\n").map((part) => (part === last ? `LAST:${part}` : `CTX:${part}`)).join("\n");
+    },
+  });
+  return { final: final[0], seen };
+};
+const pointSummary = await summarized("That point is important.");
+assert(pointSummary.final === "LAST:That point is important.", pointSummary.final);
+assert(!pointSummary.seen.some((text) => text.split("\n").pop() === "Mira is important."), pointSummary.seen.map((text) => text.split("\n").pop()).join(" | "));
+for (const line of ["This vessel is ready.", "That vessel is ready."]) {
+  const kept = await summarized(line);
+  assert(kept.final === `LAST:${line}`, `${line} -> ${kept.final}`);
+}
+assert(globalThis.TingyiTranslate.bindMention(
+  "That point is important.",
+  "The lecturer names the vessel Mira during the lecture.",
+).text === "That point is important.", "summary leaves that point");
+assert(globalThis.TingyiTranslate.bindMention(
+  "That vessel is ready.",
+  "The lecturer names the vessel Mira during the lecture.",
+).text === "That vessel is ready.", "summary leaves that vessel");
+assert(globalThis.TingyiTranslate.bindMention(
+  "This vessel is ready.",
+  "The lecturer names the vessel Mira during the lecture.",
+).text === "This vessel is ready.", "summary leaves this vessel");
 ["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 });
