@@ -693,7 +693,6 @@
           sentTail: info.sentTail || "",
           omittedResolve: Boolean(info.omittedResolve),
           omittedAttach: Boolean(info.omittedAttach),
-          omittedAdjacent: Boolean(info.omittedAdjacent),
           englishRewritten: Boolean(info.englishRewritten),
           resolveIndex: info.resolveIndex ?? null,
           resolveSource: info.resolveSource || "",
@@ -707,7 +706,6 @@
       const control = log.find((row) => row.control) || {};
       const resolveRequest = log.find((row) => row.omittedResolve) || {};
       const attachRequest = log.find((row) => row.omittedAttach) || {};
-      const adjacentRequest = log.find((row) => row.omittedAdjacent && row.usedForCurrent) || {};
       const omittedIndexes = packed.omittedIndexes || [];
       const packedIndexes = packed.packedIndexes || [];
       const omittedText = omittedIndexes.map((index) => previous[index] || "").join("\n");
@@ -787,7 +785,7 @@
         definingInPackedRequest: packedIndexes.includes(40),
         definingInOmittedRequest: (omittedRequest.packedIndexes || []).includes(40),
         requests: log.map((row) => ({
-          role: row.omittedAttach ? "omitted-attach" : row.omittedResolve ? "omitted-resolve" : row.omittedAdjacent ? "omitted-adjacent" : row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
+          role: row.omittedAttach ? "omitted-attach" : row.omittedResolve ? "omitted-resolve" : row.omittedProse ? "omitted-prose" : row.omittedProseBase ? "omitted-prose-base" : row.omittedSlice ? "omitted-original" : row.control ? "without-omitted" : "packed-current",
           indexes: row.packedIndexes,
           omittedIndexes: row.omittedIndexes,
           chars: row.chars,
@@ -816,9 +814,7 @@
           ? "omitted-attach-request"
           : resolveRequest.usedForCurrent && finalTranslation === resolveRequest.currentLineTranslation
             ? "omitted-resolve-request"
-            : adjacentRequest.usedForCurrent && finalTranslation && finalTranslation === adjacentRequest.currentLineTranslation
-              ? "omitted-adjacent-request"
-              : "packed-current-request",
+            : "packed-current-request",
         omittedOriginalParticipated: false,
         reason: "",
       };
@@ -826,19 +822,14 @@
       const nameOnlyChinese = resolveRequest.currentLineTranslation || "";
       const keepsPoint = /要点|重点/.test(finalTranslation);
       const moreThanName = Boolean(attachedChinese) && attachedChinese !== nameOnlyChinese && finalTranslation === attachedChinese;
-      const adjacentChanged = Boolean(adjacentRequest.currentLineTranslation)
-        && finalTranslation === adjacentRequest.currentLineTranslation
-        && finalTranslation !== withoutOmitted
-        && finalTranslation !== nameOnlyChinese;
       report.omittedOriginalParticipated = Boolean(
-        (report.finalFrom === "omitted-attach-request" && keepsPoint && moreThanName)
-        || (report.finalFrom === "omitted-adjacent-request" && adjacentChanged)
+        report.finalFrom === "omitted-attach-request"
+        && keepsPoint
+        && moreThanName
       );
-      report.reason = report.finalFrom === "omitted-attach-request" && report.omittedOriginalParticipated
+      report.reason = report.omittedOriginalParticipated
         ? `先把省略原文序号 ${attachRequest.resolveIndex} 的那句话接到当前句，英文改写成「${attachRequest.sentCurrent}」，再免费翻译。最终中文是「${finalTranslation}」。不是只把开头换成名字。`
-        : report.finalFrom === "omitted-adjacent-request" && report.omittedOriginalParticipated
-          ? `省略原文和当前句写在同一次免费请求的同一行里。当前句译文变成「${finalTranslation}」，和单独发送不一样。`
-          : "最终译文没有同时保留当前句的意思并带上省略原文那句话的内容，不能标成省略原文已经参与。";
+        : "最终译文没有同时保留当前句的意思并带上省略原文那句话的内容，不能标成省略原文已经参与。同一行、连续文本或换行拼接即使让译文和单独发送不一样，也不算参与。";
       document.documentElement.dataset.tingyiContext = JSON.stringify(report);
       return report;
     };

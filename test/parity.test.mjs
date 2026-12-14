@@ -509,34 +509,26 @@ assert(globalThis.TingyiTranslate.bindMention(
   "This vessel is ready.",
   "The lecturer names the vessel Mira during the lecture.",
 ).text === "This vessel is ready.", "summary leaves this vessel");
-const pumpLine = "The pump moves the hidden water through the stone channel tonight.";
-const pumpPrevious = packedPrevious.slice();
-pumpPrevious[42] = `${pumpLine} ${filler}`;
-const pumpLog = [];
-const pumpFinal = await globalThis.TingyiTranslate.translateLines(["The flow continues."], {
+const flowLog = [];
+const flowFinal = await globalThis.TingyiTranslate.translateLines(["The flow continues."], {
   source: "en",
   target: "zh-CN",
-  contextBefore: pumpPrevious.join("\n"),
+  contextBefore: packedPrevious.join("\n"),
   translateText: async (text) => {
     const flat = String(text || "").replace(/\s+/g, " ").trim();
-    if (!text.includes("\n") && flat.endsWith("The flow continues.") && flat.includes(pumpLine)) {
-      return `泵把隐蔽的水运过石渠。水流还在继续，因为${pumpLine}`;
+    if (!text.includes("\n") && flat.endsWith("The flow continues.") && flat.length > "The flow continues.".length) {
+      return flat.includes("names the vessel Mira") ? "讲师把船命名为米拉。流程继续。" : "预算流程继续。";
     }
-    if (!text.includes("\n") && flat.includes(pumpLine)) return "泵把隐蔽的水运过石渠。";
-    return text.split("\n").map((line) => (line === "The flow continues." ? "水流还在继续。" : `译:${line}`)).join("\n");
+    if (!text.includes("\n") && flat === "The flow continues.") return "流程仍在继续。";
+    if (!text.includes("\n")) return "预算。";
+    return text.split("\n").map((line) => (line === "The flow continues." ? "流程仍在继续。" : `译:${line}`)).join("\n");
   },
-  onContext: (info) => pumpLog.push(info),
+  onContext: (info) => flowLog.push(info),
 });
-assert(pumpFinal[0] === `水流还在继续，因为${pumpLine}`, pumpFinal[0]);
-assert(pumpLog.some((row) => row.usedForCurrent && row.omittedAdjacent && String(row.sent || "").includes(pumpLine)), "same-line omitted original supplies the current sentence");
-assert(!globalThis.TingyiTranslate.planContextRequests(pumpPrevious, "The flow continues.", 12000).some((plan) => plan.omittedAttach), "flow does not take a naming attachment");
-const unchangedFlow = await globalThis.TingyiTranslate.translateLines(["The flow continues."], {
-  source: "en",
-  target: "zh-CN",
-  contextBefore: pumpPrevious.join("\n"),
-  translateText: async (text) => text.split("\n").map((line) => (line === "The flow continues." ? "水流还在继续。" : `译:${line}`)).join("\n"),
-});
-assert(unchangedFlow[0] === "水流还在继续。", unchangedFlow[0]);
+assert(flowFinal[0] === "流程仍在继续。", flowFinal[0]);
+assert(!flowLog.some((row) => row.usedForCurrent && !String(row.sent || "").includes("\n") && String(row.sent || "").endsWith("The flow continues.") && String(row.sent || "").length > "The flow continues.".length), "same-line wording is not the current sentence");
+assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, "The flow continues.", 12000).some((plan) => plan.omittedAttach), "flow does not take a naming attachment");
+assert(!/讲师|命名|米拉|Mira/.test(flowFinal[0]), flowFinal[0]);
 for (const line of ["That point is important.", "This vessel is ready.", "That vessel is ready."]) {
   const keptLine = await globalThis.TingyiTranslate.translateLines([line], {
     source: "en",
@@ -555,15 +547,9 @@ assert(hugeFact.length > 12000, String(hugeFact.length));
 const hugeLines = packedPrevious.slice();
 hugeLines[45] = hugeFact;
 const hugePlans = globalThis.TingyiTranslate.planContextRequests(hugeLines, "The flow continues.", 12000);
-const hugePieces = hugePlans.filter((plan) => plan.omittedSlice && (plan.originalIndexes || []).includes(45));
-const hugeJoined = hugePieces.map((plan) => plan.text.split("\n").slice(0, -1).join("\n")).join("");
-const hugeFlat = hugeJoined.replace(/\s+/g, "");
-const factFlat = hugeFact.replace(/\s+/g, "");
-assert(hugePieces.length > 1, `pieces ${hugePieces.length}`);
-assert(hugeFlat.length >= factFlat.length - hugePieces.length, `${hugeFlat.length} vs ${factFlat.length}`);
-assert(hugeFlat.includes(factFlat.slice(0, 80)) && hugeFlat.includes("Pagestaysintheoriginalwording"), hugeFlat.slice(-80));
 assert(hugePlans.every((plan) => plan.chars <= 12000), hugePlans.filter((plan) => plan.chars > 12000).map((plan) => plan.chars).join(","));
-assert(hugePlans.some((plan) => plan.omittedProse && (plan.originalIndexes || []).includes(45) && plan.text.endsWith("The flow continues.")), "a long piece shares a line with the current sentence");
+assert(!hugePlans.some((plan) => String(plan.text || "").includes("The flow continues.") && String(plan.text || "").includes("Page stays in the original wording")), "a long omitted line is not joined onto the current sentence");
+assert(!hugePlans.some((plan) => plan.omittedProse && (plan.originalIndexes || []).includes(45)), "the oversized line is not a same-line current request");
 ["It sails at dawn.", "It rained all night.", "It failed yesterday.", "It costs a lot.", "It works.", "It looks fine.", "It is a nice day.", "The sky is clear."].forEach((line) => {
   assert(!globalThis.TingyiTranslate.planContextRequests(packedPrevious, line, 12000).some((plan) => plan.omittedAttach), line);
 });
