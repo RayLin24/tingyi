@@ -165,20 +165,38 @@ function speakSystemTts(message) {
       settled = true;
       resolve(value);
     };
-    const timer = setTimeout(() => finish({ ok: true, via: "chrome.tts", started: true, timedOut: true }), 1500);
+    // A silent timeout is not success. Linux Chrome often has no TTS engine;
+    // reporting ok here skipped the page speechSynthesis fallback and never spoke.
+    const timer = setTimeout(() => finish({ ok: false, error: "系统语音未开始", via: "chrome.tts", timedOut: true }), 1500);
+    const startSpeak = () => {
+      try {
+        chrome.tts.speak(text, {
+          ...options,
+          onEvent: (event) => {
+            options.onEvent(event);
+            if (event?.type === "start") {
+              clearTimeout(timer);
+              finish({ ok: true, via: "chrome.tts", started: true });
+            } else if (event?.type === "error") {
+              clearTimeout(timer);
+              finish({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
+            }
+          },
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        finish({ ok: false, error: error?.message || String(error), via: "none" });
+      }
+    };
     try {
-      chrome.tts.speak(text, {
-        ...options,
-        onEvent: (event) => {
-          options.onEvent(event);
-          if (event?.type === "start") {
-            clearTimeout(timer);
-            finish({ ok: true, via: "chrome.tts", started: true });
-          } else if (event?.type === "error") {
-            clearTimeout(timer);
-            finish({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
-          }
-        },
+      chrome.tts.getVoices((voices) => {
+        if (settled) return;
+        if (!Array.isArray(voices) || !voices.length) {
+          clearTimeout(timer);
+          finish({ ok: false, error: "没有可用的系统语音", via: "none" });
+          return;
+        }
+        startSpeak();
       });
     } catch (error) {
       clearTimeout(timer);

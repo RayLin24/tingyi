@@ -1939,7 +1939,10 @@ assert(condensed.method === "condensed" && condensed.overview.startsWith("这段
 const condensedBlob = condensed.chapters.map((chapter) => `${chapter.title} ${chapter.bullets.join(" ")}`).join(" | ");
 assert(condensedBlob.includes("光合作用") && condensedBlob.includes("法国大革命") && condensedBlob.includes("酸面团") && condensedBlob.includes("水循环"), condensedBlob);
 const originals = new Set(topics.map((segment) => segment.text.replace(/。$/, "")));
-assert(condensed.chapters.every((chapter) => chapter.bullets.every((bullet) => !originals.has(bullet.replace(/。$/, "")))), condensedBlob);
+// Rewrites stay when restate() can flip a line. Unrewritable detail lines
+// are kept on purpose so oven/cooling-style facts are not dropped.
+assert(condensed.chapters.every((chapter) => chapter.bullets.every((bullet) => !/对应的是|要点：|这一节的标题是/.test(bullet))), condensedBlob);
+assert(condensed.chapters.some((chapter) => chapter.bullets.some((bullet) => !originals.has(bullet.replace(/。$/, "")))), condensedBlob);
 const condensedMarkdown = toMarkdown(condensed, "笔记");
 assert(!condensedMarkdown.includes("完全一致") && !condensedMarkdown.includes("句式改写"), condensedMarkdown.slice(-80));
 const sampleOverview = globalThis.TingyiNotes.overviewFrom([
@@ -2256,7 +2259,44 @@ The market closes when the last basket is sold.
   const condensedLong = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(longStudy)));
   const condensedBlob = condensedLong.chapters.map((chapter) => chapter.title + ' ' + chapter.bullets.join(' ')).join(' | ');
   assert(!/这一节的标题是/.test(condensedBlob), condensedBlob);
+  assert(!/对应的是/.test(condensedBlob), condensedBlob);
+  assert(!/Sellers arrange…|Some galaxies s…|Flour, water, s…|Near the end, t…/.test(condensedBlob), condensedBlob);
   assert(/oven|crust|cool|Lanterns|basket|market/i.test(condensedBlob), condensedBlob);
+  // Chinese lecture notes keep concrete details after condense + short titles.
+  const zhSegs = [
+    { start: 0, end: 6, text: "河市在日出前开市。", source: "The river market opens before sunrise." },
+    { start: 8, end: 14, text: "船运来水果和面包。", source: "Boats arrive with fruit and bread." },
+    { start: 16, end: 22, text: "卖家沿石板路摆好篮子。", source: "Sellers arrange baskets along the stone path." },
+    { start: 24, end: 30, text: "买家询问苹果的早市价。", source: "Buyers ask about the morning price of apples." },
+    { start: 32, end: 38, text: "市集一直热闹到钟声响起。", source: "The market stays busy until the bells ring." },
+    { start: 50, end: 56, text: "停顿之后，课程转向天文学。", source: "After a long pause, the lecture turns to astronomy." },
+    { start: 58, end: 64, text: "恒星在寒冷气云中形成。", source: "Stars form inside cold clouds of gas." },
+    { start: 66, end: 72, text: "望远镜收集遥远星系的微光。", source: "A telescope collects faint light from distant galaxies." },
+    { start: 74, end: 80, text: "天文学家靠恒星颜色判断温度。", source: "Astronomers measure the color of a star to learn its heat." },
+    { start: 82, end: 88, text: "有些星系转得比可见物质能解释的更快。", source: "Some galaxies spin faster than the visible matter explains." },
+    { start: 140, end: 146, text: "很久以后，课程转向面包烘焙。", source: "Much later, the lesson moves to bread baking." },
+    { start: 148, end: 154, text: "面粉、水、盐和酵母做成简单面团。", source: "Flour, water, salt, and yeast make a simple dough." },
+    { start: 156, end: 162, text: "面团醒发时酵母会产生气体。", source: "The dough rests while the yeast produces gas." },
+    { start: 164, end: 170, text: "热烤箱定住外皮并撑开内部组织。", source: "A hot oven sets the crust and opens the crumb." },
+    { start: 172, end: 178, text: "面包师会先冷却再切片。", source: "Bakers cool the loaf before slicing it." },
+    { start: 300, end: 306, text: "接近结尾时，讲述者又回到河市。", source: "Near the end, the speaker returns to the river market." },
+    { start: 308, end: 314, text: "同一批船带着晚间渔获回来。", source: "The same boats come back with the evening catch." },
+    { start: 316, end: 322, text: "日落后灯笼照亮石板路。", source: "Lanterns light the stone path after sunset." },
+    { start: 324, end: 330, text: "卖完最后一篮，市集就打烊。", source: "The market closes when the last basket is sold." },
+  ];
+  const zhStudy = buildStudy(zhSegs, []);
+  assert(zhStudy.ok, zhStudy.reason);
+  const zhCondensed = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(zhStudy)));
+  const zhBlob = zhCondensed.chapters.map((chapter) => chapter.title + " " + chapter.bullets.join(" ")).join(" | ");
+  const zhMd = toMarkdown(zhCondensed, "长字幕");
+  assert(!/对应的是|Sellers arrange…|要点：/.test(zhBlob + zhMd), zhBlob.slice(0, 240));
+  assert(/烤箱|冷却|灯笼|最后一篮|河市|面包|星系|天文/.test(zhBlob + zhMd), zhBlob.slice(0, 300));
+  zhCondensed.chapters.forEach((chapter) => {
+    assert(!/…$/.test(chapter.title) || /[\u4e00-\u9fff]/.test(chapter.title), chapter.title);
+    assert(!/Sellers arrange|Some galaxies|Flour, water|Near the end/.test(chapter.title), chapter.title);
+  });
+  assert(!/对应的是/.test(globalThis.TingyiNotes.restate("Flour, water, salt, and yeast make a simple dough.") || ""), "restate must not invent 对应的是");
+  assert(!/对应的是/.test(globalThis.TingyiNotes.restate("面粉，水") || ""), "restate Chinese comma");
 }
 
 // Service worker must proxy system TTS and rebuild a dropped offscreen page.
@@ -2264,6 +2304,8 @@ The market closes when the last basket is sold.
   const background = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
   assert(background.includes('type === "system-tts-speak"'), 'missing system-tts-speak');
   assert(background.includes('type === "system-tts-stop"'), 'missing system-tts-stop');
+  assert(background.includes('系统语音未开始'), 'timeout must fail so speechSynthesis can run');
+  assert(background.includes('没有可用的系统语音'), 'empty chrome.tts voices must fail closed');
   assert(background.includes('closeOffscreenQuiet'), 'missing offscreen rebuild helper');
   assert(background.includes('chrome.offscreen.closeDocument'), 'missing closeDocument rebuild');
   const engine = readFileSync(new URL('../content/engine.js', import.meta.url), 'utf8');

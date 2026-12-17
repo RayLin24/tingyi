@@ -1645,8 +1645,40 @@
         ? await polishing
         : await Promise.race([polishing, wait(1200).then(() => "")]);
       if (!extra) {
-        await translateStudyFields(study);
-        root.TingyiNotes.condenseStudy(study);
+        // Free path: translate every caption line in each chapter into the
+        // target language, then condense. Field-only translation left English
+        // titles and dropped oven/cooling details after a stiff rewrite.
+        const target = state.settings?.targetLang || "zh-CN";
+        const canTranslate = !state.skipTranslation && !root.TingyiLang.sameLanguage(state.sourceLang || "en", target);
+        if (canTranslate) {
+          for (const chapter of study.chapters) {
+            const sourceLines = segments
+              .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+              .map((segment) => root.TingyiNotes.stripMarkers(segment.source))
+              .filter(Boolean);
+            if (!sourceLines.length) continue;
+            const translatedLines = await root.TingyiTranslate.translateLines(sourceLines, {
+              source: state.sourceLang || "en",
+              target,
+              glossary: activeGlossary(),
+              translateText: (text) => translateText(text, state.sourceLang || "en"),
+            });
+            const referent = root.TingyiNotes.referentOf(translatedLines);
+            const bullets = translatedLines
+              .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
+              .filter(Boolean);
+            if (!bullets.length) continue;
+            chapter.title = bullets[0];
+            chapter.bullets = bullets;
+            chapter.source = "translation";
+          }
+          await repairEnglishChapters(study, segments);
+          root.TingyiNotes.fluentChapters(study);
+          root.TingyiNotes.condenseStudy(study);
+        } else {
+          await translateStudyFields(study);
+          root.TingyiNotes.condenseStudy(study);
+        }
         const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
         return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
       }
