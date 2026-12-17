@@ -49,37 +49,125 @@ async function restoreAllowed() {
   await Promise.all(patterns.map((pattern) => registerPattern(pattern).catch(() => {})));
 }
 
-async function ensureOffscreen() {
-  if (!opening) {
-    opening = (async () => {
-      const exists = await chrome.offscreen.hasDocument();
-      if (exists) return;
-      await chrome.offscreen.createDocument({
-        url: "offscreen/offscreen.html",
-        reasons: ["AUDIO_PLAYBACK"],
-        justification: "Generate dubbed speech in sync with the video.",
-      });
-    })().catch((error) => {
-      opening = null;
-      throw error;
-    });
+function channelDead(error) {
+  return /Receiving end|message channel closed|无回应|没有回应|Extension context|denial|closed/i.test(String(error || ""));
+}
+
+async function closeOffscreenQuiet() {
+  try {
+    if (chrome.offscreen?.closeDocument) await chrome.offscreen.closeDocument();
+  } catch {
+    /* already gone */
   }
-  return opening;
+  opening = null;
+}
+
+async function ensureOffscreen() {
+  if (opening) {
+    try {
+      await opening;
+    } catch {
+      /* recreate below */
+    }
+  }
+  const exists = await chrome.offscreen.hasDocument().catch(() => false);
+  if (exists) return;
+  opening = (async () => {
+    await chrome.offscreen.createDocument({
+      url: "offscreen/offscreen.html",
+      reasons: ["AUDIO_PLAYBACK"],
+      justification: "Generate dubbed speech in sync with the video.",
+    });
+  })();
+  try {
+    await opening;
+  } catch (error) {
+    opening = null;
+    throw error;
+  }
+  // Keep a resolved marker only briefly; next call re-checks hasDocument so a
+  // dropped offscreen page can be rebuilt instead of looking permanently alive.
+  const done = opening;
+  queueMicrotask(() => {
+    if (opening === done) opening = null;
+  });
 }
 
 async function askOffscreen(text, voice) {
   let lastError = "语音页面没有回应";
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
+      await ensureOffscreen();
       const result = await chrome.runtime.sendMessage({ type: "tts-offscreen", text, voice });
-      if (result) return result;
-      lastError = "语音页面没有回应";
+      if (result?.ok && result.audio) return result;
+      lastError = result?.error || lastError;
+      if (channelDead(lastError) || !result) {
+        await closeOffscreenQuiet();
+      }
     } catch (error) {
       lastError = error?.message || lastError;
+      if (channelDead(lastError)) await closeOffscreenQuiet();
     }
     await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
   }
   return { ok: false, error: lastError };
+}
+
+function speakSystemTts(message) {
+  return new Promise((resolve) => {
+    const text = String(message?.text || "").trim();
+    if (!text) {
+      resolve({ ok: false, error: "没有可朗读的文本", via: "none" });
+      return;
+    }
+    if (!chrome.tts?.speak) {
+      resolve({ ok: false, error: "系统语音不可用", via: "none" });
+      return;
+    }
+    try { chrome.tts.stop(); } catch { /* ignore */ }
+    const options = {
+      lang: message.lang || "zh-CN",
+      rate: Math.min(2, Math.max(0.5, Number(message.rate) || 1)),
+      volume: Math.min(1, Math.max(0, Number(message.volume) || 1)),
+      enqueue: false,
+      onEvent: (event) => {
+        if (!event?.type) return;
+        if (event.type === "start" || event.type === "word" || event.type === "sentence") {
+          resolve({ ok: true, via: "chrome.tts", started: true });
+        } else if (event.type === "error") {
+          resolve({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
+        } else if (event.type === "end") {
+          resolve({ ok: true, via: "chrome.tts", ended: true });
+        }
+      },
+    };
+    if (message.voiceName) options.voiceName = message.voiceName;
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ ok: true, via: "chrome.tts", started: true, timedOut: true }), 1500);
+    try {
+      chrome.tts.speak(text, {
+        ...options,
+        onEvent: (event) => {
+          options.onEvent(event);
+          if (event?.type === "start") {
+            clearTimeout(timer);
+            finish({ ok: true, via: "chrome.tts", started: true });
+          } else if (event?.type === "error") {
+            clearTimeout(timer);
+            finish({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
+          }
+        },
+      });
+    } catch (error) {
+      clearTimeout(timer);
+      finish({ ok: false, error: error?.message || String(error), via: "none" });
+    }
+  });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -101,6 +189,8 @@ function transcribeOffscreen(audio, language) {
         result = { ok: false, error: error?.message || String(error) };
       }
       if (result?.ok || (result && !/没有回应|Receiving end|message channel closed/.test(result.error || ""))) return result;
+      if (channelDead(result?.error)) await closeOffscreenQuiet();
+      await ensureOffscreen().catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     return result || { ok: false, error: "听写页面没有回应" };
@@ -138,6 +228,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .filter((voice) => /^ja\b/i.test(String(voice.lang || "")))
         .map((voice) => ({ name: voice.voiceName, lang: voice.lang })));
     });
+    return true;
+  }
+  if (message?.type === "system-tts-stop") {
+    try { chrome.tts?.stop?.(); } catch { /* ignore */ }
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "system-tts-speak") {
+    speakSystemTts(message)
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), via: "none" }));
     return true;
   }
   if (message?.type === "topics") {

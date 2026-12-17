@@ -367,15 +367,22 @@
       if (state.ctx.state === "suspended") state.ctx.resume();
     }
 
+    function stopSystemVoice() {
+      state.systemSpeaking = false;
+      try { window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
+      try {
+        chrome.runtime.sendMessage({ type: "system-tts-stop" }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch { /* ignore */ }
+    }
+
     function stopAudio() {
       if (state.source) {
         try { state.source.stop(); } catch { /* already ended */ }
         state.source = null;
       }
-      if (state.systemSpeaking) {
-        chrome.tts.stop();
-        state.systemSpeaking = false;
-      }
+      if (state.systemSpeaking) stopSystemVoice();
     }
 
     function originalRatio() {
@@ -853,18 +860,39 @@
       throw new Error(lastError);
     }
 
+    function speakPageSynthesis(text, rate, volume, lang) {
+      const synth = window.speechSynthesis;
+      if (!synth?.speak) return false;
+      try { synth.cancel(); } catch { /* ignore */ }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang || "zh-CN";
+      utter.rate = rate;
+      utter.volume = volume;
+      state.systemSpeaking = true;
+      utter.onend = () => { if (state.systemSpeaking) state.systemSpeaking = false; };
+      utter.onerror = () => { state.systemSpeaking = false; };
+      synth.speak(utter);
+      document.documentElement.dataset.tingyiSystemVoice = JSON.stringify({
+        via: "speechSynthesis",
+        speaking: Boolean(synth.speaking || synth.pending),
+        text: String(text || "").slice(0, 80),
+      });
+      return true;
+    }
+
     function speakSystem(text, segment, video) {
+      const spoken = String(text || "").trim();
+      if (!spoken) return;
       const remaining = segment?.words?.length
         ? Math.max(0.3, root.TingyiSegment.speechSpan(segment.words) - root.TingyiSegment.speechElapsed(segment.words, video.currentTime))
-        : Math.max(0.3, segment ? segment.end - video.currentTime : text.length / 8);
-      const estimate = Math.max(0.4, text.length / 4.6);
+        : Math.max(0.3, segment ? segment.end - video.currentTime : spoken.length / 8);
+      const estimate = Math.max(0.4, spoken.length / 4.6);
       const rate = Math.min(1.6, Math.max(0.85, estimate / remaining));
       const lang = root.TingyiLang.asrCode(state.settings.targetLang) || state.settings.targetLang;
       const volume = Math.min(1, Math.max(0, Number(state.settings.dubbed) / 100));
-      chrome.tts.stop();
       const chosen = String(state.settings?.voice || "");
       const voiceName = chosen.startsWith("system:") ? chosen.slice("system:".length) : "";
-      chrome.tts.speak(text, voiceName ? { lang, rate, volume, voiceName } : { lang, rate, volume });
+      stopSystemVoice();
       state.systemSpeaking = true;
       if (segment) {
         const index = state.segments.indexOf(segment);
@@ -875,6 +903,39 @@
           if (state.playing === index) state.finished = index;
         }, remaining * 1000);
       }
+      // Never touch chrome.tts from a content script. Ask the service worker,
+      // then fall back to the page speechSynthesis when chrome.tts is missing.
+      chrome.runtime.sendMessage({
+        type: "system-tts-speak",
+        text: spoken,
+        lang,
+        rate,
+        volume,
+        voiceName,
+      }, (response) => {
+        const err = chrome.runtime.lastError;
+        if (err || !response?.ok) {
+          const ok = speakPageSynthesis(spoken, rate, volume, lang);
+          if (!ok) {
+            state.systemSpeaking = false;
+            setStatus("系统语音也不可用", "error");
+          } else {
+            setStatus("在线语音不可用，改用系统语音", "error");
+          }
+          document.documentElement.dataset.tingyiSystemVoice = JSON.stringify({
+            via: ok ? "speechSynthesis" : "none",
+            error: err?.message || response?.error || "",
+            text: spoken.slice(0, 80),
+          });
+          return;
+        }
+        document.documentElement.dataset.tingyiSystemVoice = JSON.stringify({
+          via: response.via || "chrome.tts",
+          started: Boolean(response.started || response.ok),
+          text: spoken.slice(0, 80),
+        });
+        setStatus("在线语音不可用，改用系统语音", "error");
+      });
     }
 
     function playBuffer(buffer, segment, video) {
@@ -1007,7 +1068,7 @@
       const translated = await translateWindow(index);
       if (gen !== state.gen) return null;
       segment.translated = translated;
-      if (state.useSystemVoice || String(state.settings?.voice || "").startsWith("system:")) {
+      if (String(state.settings?.voice || "").startsWith("system:")) {
         state.useSystemVoice = true;
         return { translated, system: true };
       }
@@ -1015,10 +1076,10 @@
         ensureContext();
         const audio = await edgeSpeak(translated);
         if (gen !== state.gen) return null;
+        state.useSystemVoice = false;
         const buffer = await decodeAudio(audio);
         return { translated, buffer };
       } catch {
-        state.useSystemVoice = true;
         setStatus("在线语音不可用，改用系统语音", "error");
         return { translated, system: true };
       }
@@ -1110,15 +1171,22 @@
       const video = adapter.video?.();
       return new Promise((resolve) => {
         const finish = () => resolve();
-        if (state.useSystemVoice || !text) {
-          if (video && text) speakSystem(text, null, video);
-          setTimeout(finish, Math.min(8000, Math.max(600, text.length * 80)));
+        const spoken = String(text || "").trim();
+        if (!spoken) return finish();
+        if (String(state.settings?.voice || "").startsWith("system:")) {
+          if (video) speakSystem(spoken, null, video);
+          setTimeout(finish, Math.min(8000, Math.max(600, spoken.length * 80)));
           return;
         }
+        setStatus("正在合成配音…", "info");
+        if (video) beginDuck(video);
         ensureContext();
-        edgeSpeak(text).then(async (audio) => {
+        edgeSpeak(spoken).then(async (audio) => {
           const buffer = await decodeAudio(audio);
           if (!state.settings?.enabled) return finish();
+          if (state.ctx.state === "suspended") {
+            try { await state.ctx.resume(); } catch { /* gesture resumes it */ }
+          }
           const backlog = state.followQueue.length > 0;
           const fit = backlog ? 1.45 : 1;
           const source = state.ctx.createBufferSource();
@@ -1130,15 +1198,19 @@
             finish();
           };
           stopAudio();
-          tracePlayback(source, buffer, text, recognized || text, raw || recognized || text);
+          if (video) beginDuck(video);
+          state.useSystemVoice = false;
+          tracePlayback(source, buffer, spoken, recognized || spoken, raw || recognized || spoken);
           source.start();
           state.source = source;
           notePlaying(buffer);
         }).catch(() => {
-          state.useSystemVoice = true;
           setStatus("在线语音不可用，改用系统语音", "error");
-          if (video) speakSystem(text, null, video);
-          setTimeout(finish, Math.min(8000, Math.max(600, text.length * 80)));
+          if (video) {
+            beginDuck(video);
+            speakSystem(spoken, null, video);
+          }
+          setTimeout(finish, Math.min(8000, Math.max(600, spoken.length * 80)));
         });
       });
     }

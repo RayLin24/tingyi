@@ -2157,4 +2157,121 @@ const splitTiming = globalThis.TingyiASR.alignWords([
 assert(splitTiming.map((word) => word.text).join(" ") === "all intents and purposes", JSON.stringify(splitTiming));
 assert(splitTiming.every((word) => word.end >= word.start), JSON.stringify(splitTiming));
 
+// Closeout residual fixes: long-lecture chapters keep the opening market and
+// the post-2:28 oven/cooling/ending market instead of dropping the tail at 12.
+{
+  const longVtt = `WEBVTT
+
+1
+00:00:00.000 --> 00:00:06.000
+The river market opens before sunrise.
+
+2
+00:00:08.000 --> 00:00:14.000
+Boats arrive with fruit and bread.
+
+3
+00:00:16.000 --> 00:00:22.000
+Sellers arrange baskets along the stone path.
+
+4
+00:00:24.000 --> 00:00:30.000
+Buyers ask about the morning price of apples.
+
+5
+00:00:32.000 --> 00:00:38.000
+The market stays busy until the bells ring.
+
+6
+00:00:50.000 --> 00:00:56.000
+After a long pause, the lecture turns to astronomy.
+
+7
+00:00:58.000 --> 00:01:04.000
+Stars form inside cold clouds of gas.
+
+8
+00:01:06.000 --> 00:01:12.000
+A telescope collects faint light from distant galaxies.
+
+9
+00:01:14.000 --> 00:01:20.000
+Astronomers measure the color of a star to learn its heat.
+
+10
+00:01:22.000 --> 00:01:28.000
+Some galaxies spin faster than the visible matter explains.
+
+11
+00:02:20.000 --> 00:02:26.000
+Much later, the lesson moves to bread baking.
+
+12
+00:02:28.000 --> 00:02:34.000
+Flour, water, salt, and yeast make a simple dough.
+
+13
+00:02:36.000 --> 00:02:42.000
+The dough rests while the yeast produces gas.
+
+14
+00:02:44.000 --> 00:02:50.000
+A hot oven sets the crust and opens the crumb.
+
+15
+00:02:52.000 --> 00:02:58.000
+Bakers cool the loaf before slicing it.
+
+16
+00:05:00.000 --> 00:05:06.000
+Near the end, the speaker returns to the river market.
+
+17
+00:05:08.000 --> 00:05:14.000
+The same boats come back with the evening catch.
+
+18
+00:05:16.000 --> 00:05:22.000
+Lanterns light the stone path after sunset.
+
+19
+00:05:24.000 --> 00:05:30.000
+The market closes when the last basket is sold.
+`;
+  const cues = parseCaptionFile(longVtt);
+  assert(cues.length === 19, String(cues.length));
+  const longSegs = cues.map((cue) => ({ start: cue.start, end: cue.end, text: cue.text, source: cue.text }));
+  const longStudy = buildStudy(longSegs, []);
+  assert(longStudy.ok, longStudy.reason);
+  assert(longStudy.chapters.length >= 2 && longStudy.chapters.length <= 12, String(longStudy.chapters.length));
+  assert(Math.abs(longStudy.chapters[0].start - 0) < 0.01, String(longStudy.chapters[0].start));
+  assert(longStudy.chapters.at(-1).end >= 330, String(longStudy.chapters.at(-1).end));
+  const longBlob = longStudy.chapters.map((chapter) => chapter.title + ' ' + chapter.bullets.join(' ')).join(' | ');
+  assert(/river market opens|market opens before|Boats arrive|Sellers arrange|Buyers ask|market stays busy/i.test(longBlob), longBlob.slice(0, 200));
+  assert(!/After a long pause, the lecture turns to astronomy/i.test(longStudy.chapters[0].title), longStudy.chapters[0].title);
+  assert(/oven|crust|crumb|cool the loaf|Bakers cool/i.test(longBlob), longBlob);
+  assert(/evening catch|Lanterns|last basket|market closes/i.test(longBlob), longBlob);
+  const longMd = toMarkdown(longStudy, '长字幕');
+  assert(/river market opens|Boats arrive|Sellers arrange/i.test(longMd) && /oven|cool the loaf|Lanterns|last basket/i.test(longMd), longMd.slice(0, 240));
+  const condensedLong = globalThis.TingyiNotes.condenseStudy(JSON.parse(JSON.stringify(longStudy)));
+  const condensedBlob = condensedLong.chapters.map((chapter) => chapter.title + ' ' + chapter.bullets.join(' ')).join(' | ');
+  assert(!/这一节的标题是/.test(condensedBlob), condensedBlob);
+  assert(/oven|crust|cool|Lanterns|basket|market/i.test(condensedBlob), condensedBlob);
+}
+
+// Service worker must proxy system TTS and rebuild a dropped offscreen page.
+{
+  const background = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
+  assert(background.includes('type === "system-tts-speak"'), 'missing system-tts-speak');
+  assert(background.includes('type === "system-tts-stop"'), 'missing system-tts-stop');
+  assert(background.includes('closeOffscreenQuiet'), 'missing offscreen rebuild helper');
+  assert(background.includes('chrome.offscreen.closeDocument'), 'missing closeDocument rebuild');
+  const engine = readFileSync(new URL('../content/engine.js', import.meta.url), 'utf8');
+  assert(engine.includes('type: "system-tts-speak"'), 'engine must proxy system TTS');
+  assert(!/chrome\.tts\.speak\(/.test(engine), 'engine must not call chrome.tts.speak directly');
+  assert(!/chrome\.tts\.stop\(/.test(engine), 'engine must not call chrome.tts.stop directly');
+  assert(engine.includes('speechSynthesis'), 'engine must fall back to speechSynthesis');
+  assert(engine.includes('正在合成配音'), 'ASR follow path must update status before TTS');
+}
+
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);
