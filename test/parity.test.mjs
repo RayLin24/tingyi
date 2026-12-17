@@ -2122,4 +2122,39 @@ const pdfText = new TextDecoder().decode(pdf);
 assert(pdfText.startsWith("%PDF-1.4") && pdfText.includes("%%EOF") && pdfText.includes("/DCTDecode"), "pdf header");
 assert(!pdfText.includes("*途径"), "pdf wrapper has no note asterisks");
 
+const access = globalThis.TingyiSettings.siteAccessPlan;
+const firstVisit = access("https://example.com/watch/1", false);
+assert(firstVisit.optional && firstVisit.needsRequest && firstVisit.pattern === "https://example.com/*", JSON.stringify(firstVisit));
+const allowedAgain = access("https://example.com/watch/1", true);
+assert(allowedAgain.optional && !allowedAgain.needsRequest, JSON.stringify(allowedAgain));
+const youtubeVisit = access("https://www.youtube.com/watch?v=abc", false);
+assert(youtubeVisit.known && !youtubeVisit.needsRequest && !youtubeVisit.optional, JSON.stringify(youtubeVisit));
+const udemyVisit = access("https://www.udemy.com/course/demo/learn/", false);
+assert(udemyVisit.known && !udemyVisit.needsRequest, JSON.stringify(udemyVisit));
+const notUdemy = access("https://notudemy.com/watch", false);
+assert(notUdemy.optional && notUdemy.needsRequest && !notUdemy.known, JSON.stringify(notUdemy));
+const mobileYoutube = access("https://m.youtube.com/watch?v=abc", false);
+assert(mobileYoutube.known && !mobileYoutube.needsRequest, JSON.stringify(mobileYoutube));
+const courseraVisit = access("https://www.coursera.org/learn/demo", false);
+assert(courseraVisit.known && !courseraVisit.needsRequest, JSON.stringify(courseraVisit));
+const fileVisit = access("file:///tmp/video.mp4", false);
+assert(fileVisit.blocked && !fileVisit.needsRequest, JSON.stringify(fileVisit));
+const chromeVisit = access("chrome://extensions", false);
+assert(chromeVisit.blocked && chromeVisit.internal && !chromeVisit.needsRequest, JSON.stringify(chromeVisit));
+const aligned = globalThis.TingyiASR.alignWords([
+  { text: "The", start: 0, end: 0.2 },
+  { text: "sky", start: 0.2, end: 0.5 },
+  { text: "is", start: 0.5, end: 0.7 },
+  { text: "closed", start: 0.7, end: 1.1 },
+], "The sky is clear", 12.5);
+assert(aligned.map((word) => word.text).join(" ") === "The sky is clear", JSON.stringify(aligned));
+assert(aligned[0].start === 12.5 && aligned[3].text === "clear" && aligned[3].start === 13.2 && aligned[3].end === 13.6, JSON.stringify(aligned));
+const splitTiming = globalThis.TingyiASR.alignWords([
+  { text: "all", start: 0, end: 0.2 },
+  { text: "intensive", start: 0.2, end: 0.8 },
+  { text: "purposes", start: 0.8, end: 1.3 },
+], "all intents and purposes", 0);
+assert(splitTiming.map((word) => word.text).join(" ") === "all intents and purposes", JSON.stringify(splitTiming));
+assert(splitTiming.every((word) => word.end >= word.start), JSON.stringify(splitTiming));
+
 console.log(`parity ok ${counts.languages} languages / ${counts.voices} voices / ${counts.locales} locales`);

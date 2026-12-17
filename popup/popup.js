@@ -21,14 +21,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   ui.update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
 });
 
-function knownHost(hostname) {
-  const host = hostname.replace(/^www\./, "");
-  return host === "youtube.com" || host === "m.youtube.com"
-    || host.endsWith("udemy.com") || host.endsWith("coursera.org")
-    || host.endsWith("bilibili.com") || host === "x.com" || host === "twitter.com"
-    || host.endsWith("gumroad.com");
-}
-
 // Checked before the click. permissions.request is only used when the site
 // is not allowed yet, and it is called in the click itself. A click that is
 // not a real user gesture never settles that call.
@@ -40,21 +32,24 @@ async function prepare() {
     prepared = { tab: null };
     return prepared;
   }
-  let url;
-  try { url = new URL(tab.url); } catch {
-    prepared = { tab, blocked: true };
-    return prepared;
-  }
-  const internal = url.protocol === "chrome-extension:" || url.protocol === "chrome:" || url.protocol === "about:";
-  const pattern = `${url.origin}/*`;
-  const optional = !internal && !knownHost(url.hostname) && (url.protocol === "http:" || url.protocol === "https:");
+  const plan = TingyiSettings.siteAccessPlan(tab.url, false);
+  let url = null;
+  try { url = new URL(tab.url); } catch { url = null; }
   let needsRequest = false;
-  if (optional) needsRequest = !(await chrome.permissions.contains({ origins: [pattern] }));
-  prepared = { tab, url, internal, optional, needsRequest, pattern };
+  if (plan.optional) needsRequest = !(await chrome.permissions.contains({ origins: [plan.pattern] }));
+  prepared = { tab, url, ...plan, needsRequest };
   return prepared;
 }
 
-prepare();
+dubButton.disabled = true;
+fine.textContent = "正在确认当前网站…";
+prepare().finally(() => {
+  dubButton.disabled = false;
+  if (!prepared?.tab) fine.textContent = "找不到当前页面。";
+  else if (prepared.blocked || prepared.internal) fine.textContent = "这个页面不能配音。本地文件用旁边的按钮。";
+  else if (prepared.needsRequest) fine.textContent = "第一次配这个网站时，点按钮后在浏览器里允许。";
+  else fine.textContent = `${counts.languages} languages · ${counts.voices} voices · ${counts.locales} regional variants. Edge 公开神经音色，不是付费云音色库。`;
+});
 chrome.tabs.onActivated.addListener(() => { prepare(); });
 chrome.tabs.onUpdated.addListener((_id, _info, tab) => {
   if (tab.active) prepare();
@@ -83,7 +78,7 @@ dubButton.addEventListener("click", () => {
     fine.textContent = snap.blocked ? "这个页面不能配音。" : "找不到当前页面。";
     return;
   }
-  if (snap.internal) {
+  if (snap.internal || snap.blocked) {
     fine.textContent = "这个页面不能配音。本地文件用旁边的按钮。";
     return;
   }

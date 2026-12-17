@@ -70,9 +70,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (language) options.language = language;
   // whisper-small with one beam hears 正午; five beams on that model collapsed.
   // English stays on whisper-base, which already matches the spoken line.
+  // Word-level timestamps stay off. On Xenova/whisper-base quantized, a 2.33s
+  // clip with return_timestamps "word" ran for about 79 minutes and returned
+  // one wrong token past the end of the audio. Segment timestamps repeated
+  // one word for about two minutes. Chunks are still copied when a result
+  // actually includes them.
   load(language)
     .then((model) => model(samples, options))
-    .then((result) => sendResponse({ ok: true, text: String(result?.text || "").trim() }))
+    .then((result) => {
+      const words = (Array.isArray(result?.chunks) ? result.chunks : []).map((chunk) => {
+        const span = Array.isArray(chunk?.timestamp) ? chunk.timestamp : [];
+        const text = String(chunk?.text || "").trim();
+        const start = Number(span[0]);
+        const end = Number(span[1]);
+        if (!text || !Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+        return { text, start, end };
+      }).filter(Boolean);
+      sendResponse({ ok: true, text: String(result?.text || "").trim(), words });
+    })
     .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
   return true;
 });

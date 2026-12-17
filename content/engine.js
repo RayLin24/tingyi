@@ -1078,8 +1078,9 @@
           state.partial = text;
           showSub({ text, translated: "" }, text);
         },
-        onFinal: (text, start, end, raw) => {
+        onFinal: (text, start, end, raw, words) => {
           const segment = { start, end: Math.max(end, start + 0.4), text, raw: raw || text };
+          if (Array.isArray(words) && words.length) segment.words = words;
           state.segments.push(segment);
           state.followQueue.push(segment);
           drainFollow();
