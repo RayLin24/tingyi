@@ -53,62 +53,79 @@ function channelDead(error) {
   return /Receiving end|message channel closed|无回应|没有回应|Extension context|denial|closed/i.test(String(error || ""));
 }
 
-async function closeOffscreenQuiet() {
-  try {
-    if (chrome.offscreen?.closeDocument) await chrome.offscreen.closeDocument();
-  } catch {
-    /* already gone */
+// All offscreen create/close operations run one after another, so concurrent
+// tabs cannot race into "Only a single offscreen document may be created."
+let offscreenChain = Promise.resolve();
+function withOffscreenLock(task) {
+  const run = offscreenChain.then(task, task);
+  offscreenChain = run.catch(() => {});
+  return run;
+}
+
+async function offscreenExists() {
+  if (chrome.runtime.getContexts) {
+    try {
+      const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+      return contexts.length > 0;
+    } catch {
+      /* fall through to hasDocument */
+    }
   }
-  opening = null;
+  return chrome.offscreen.hasDocument().catch(() => false);
+}
+
+async function closeOffscreenQuiet() {
+  return withOffscreenLock(async () => {
+    try {
+      if (chrome.offscreen?.closeDocument && await offscreenExists()) await chrome.offscreen.closeDocument();
+    } catch {
+      /* already gone */
+    }
+  });
 }
 
 async function ensureOffscreen() {
-  if (opening) {
+  if (await offscreenExists()) return;
+  return withOffscreenLock(async () => {
+    if (await offscreenExists()) return;
     try {
-      await opening;
-    } catch {
-      /* recreate below */
+      await chrome.offscreen.createDocument({
+        url: "offscreen/offscreen.html",
+        reasons: ["AUDIO_PLAYBACK"],
+        justification: "Generate dubbed speech in sync with the video.",
+      });
+    } catch (error) {
+      if (/single offscreen/i.test(String(error?.message || error))) return;
+      throw error;
     }
-  }
-  const exists = await chrome.offscreen.hasDocument().catch(() => false);
-  if (exists) return;
-  opening = (async () => {
-    await chrome.offscreen.createDocument({
-      url: "offscreen/offscreen.html",
-      reasons: ["AUDIO_PLAYBACK"],
-      justification: "Generate dubbed speech in sync with the video.",
-    });
-  })();
-  try {
-    await opening;
-  } catch (error) {
-    opening = null;
-    throw error;
-  }
-  // Keep a resolved marker only briefly; next call re-checks hasDocument so a
-  // dropped offscreen page can be rebuilt instead of looking permanently alive.
-  const done = opening;
-  queueMicrotask(() => {
-    if (opening === done) opening = null;
   });
 }
 
 async function askOffscreen(text, voice) {
   let lastError = "语音页面没有回应";
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  let misses = 0;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    let dead = false;
     try {
       await ensureOffscreen();
-      const result = await chrome.runtime.sendMessage({ type: "tts-offscreen", text, voice });
+      const result = await chrome.runtime.sendMessage({ type: "tts-offscreen", target: "offscreen", text, voice });
       if (result?.ok && result.audio) return result;
       lastError = result?.error || lastError;
-      if (channelDead(lastError) || !result) {
-        await closeOffscreenQuiet();
-      }
+      dead = !result || channelDead(result.error);
     } catch (error) {
       lastError = error?.message || lastError;
-      if (channelDead(lastError)) await closeOffscreenQuiet();
+      dead = channelDead(lastError) || /single offscreen/i.test(lastError);
     }
-    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    if (dead) {
+      misses += 1;
+      // A freshly created document may not listen yet; only rebuild when the
+      // page stays silent across attempts.
+      if (misses >= 2) {
+        await closeOffscreenQuiet();
+        misses = 0;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
   }
   return { ok: false, error: lastError };
 }
