@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "听译",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "免费给有字幕或无字幕的视频做实时配音。不限时长，无需登录。",
   "permissions": ["storage", "offscreen", "tts", "declarativeNetRequest", "scripting", "activeTab"],
   "host_permissions": [
@@ -66,6 +66,7 @@
         "lib/captions.js",
         "lib/subs.js",
         "lib/translate.js",
+        "lib/dubbing.js",
         "lib/notes.js",
         "lib/asr.js",
         "content/controls.js",
@@ -92,6 +93,7 @@
         "lib/captions.js",
         "lib/subs.js",
         "lib/translate.js",
+        "lib/dubbing.js",
         "lib/notes.js",
         "lib/asr.js",
         "content/controls.js",

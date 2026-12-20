@@ -8,6 +8,7 @@ const GENERIC_FILES = [
   "lib/captions.js",
   "lib/subs.js",
   "lib/translate.js",
+  "lib/dubbing.js",
   "lib/notes.js",
   "lib/asr.js",
   "content/controls.js",
@@ -27,7 +28,13 @@ function scriptId(pattern) {
 async function registerPattern(pattern) {
   const id = scriptId(pattern);
   const existing = await chrome.scripting.getRegisteredContentScripts();
-  if (existing.some((script) => script.id === id)) return;
+  const previous = existing.find((script) => script.id === id);
+  if (previous) {
+    if (previous.js?.join() !== GENERIC_FILES.join()) {
+      await chrome.scripting.updateContentScripts([{ id, js: GENERIC_FILES }]);
+    }
+    return;
+  }
   try {
     await chrome.scripting.registerContentScripts([{
       id,
@@ -50,7 +57,7 @@ async function restoreAllowed() {
 }
 
 function channelDead(error) {
-  return /Receiving end|message channel closed|无回应|没有回应|Extension context|denial|closed/i.test(String(error || ""));
+  return /Receiving end|message (?:channel|port) closed|无回应|没有回应|Extension context/i.test(String(error || ""));
 }
 
 // All offscreen create/close operations run one after another, so concurrent
@@ -112,6 +119,7 @@ async function askOffscreen(text, voice) {
       if (result?.ok && result.audio) return result;
       lastError = result?.error || lastError;
       dead = !result || channelDead(result.error);
+      if (!dead) return { ok: false, error: lastError };
     } catch (error) {
       lastError = error?.message || lastError;
       dead = channelDead(lastError) || /single offscreen/i.test(lastError);
@@ -130,77 +138,91 @@ async function askOffscreen(text, voice) {
   return { ok: false, error: lastError };
 }
 
-function speakSystemTts(message) {
+const pendingVoices = new Map();
+function synthesizeOnce(text, voice) {
+  const key = JSON.stringify([voice, text]);
+  if (!pendingVoices.has(key)) {
+    const request = askOffscreen(text, voice).finally(() => pendingVoices.delete(key));
+    pendingVoices.set(key, request);
+  }
+  return pendingVoices.get(key);
+}
+
+let activeSpeech = null;
+
+function speechOwner(sender) {
+  return sender.documentId || [sender.tab?.id, sender.frameId, sender.url].join("|");
+}
+
+function stopSystemTts(sender) {
+  if (!activeSpeech || activeSpeech.owner !== speechOwner(sender)) return;
+  const current = activeSpeech;
+  activeSpeech = null;
+  if (current.started) {
+    try { chrome.tts.stop(); } catch { /* the engine may already be gone */ }
+  }
+  current.finish({ ok: false, error: "已停止朗读" });
+}
+
+function speakSystemTts(message, sender) {
   return new Promise((resolve) => {
     const text = String(message?.text || "").trim();
-    if (!text) {
-      resolve({ ok: false, error: "没有可朗读的文本", via: "none" });
+    if (!text || !chrome.tts?.speak) {
+      resolve({ ok: false, error: "系统语音不可用" });
       return;
     }
-    if (!chrome.tts?.speak) {
-      resolve({ ok: false, error: "系统语音不可用", via: "none" });
-      return;
-    }
-    try { chrome.tts.stop(); } catch { /* ignore */ }
-    const options = {
-      lang: message.lang || "zh-CN",
-      rate: Math.min(2, Math.max(0.5, Number(message.rate) || 1)),
-      volume: Math.min(1, Math.max(0, Number(message.volume) || 1)),
-      enqueue: false,
-      onEvent: (event) => {
-        if (!event?.type) return;
-        if (event.type === "start" || event.type === "word" || event.type === "sentence") {
-          resolve({ ok: true, via: "chrome.tts", started: true });
-        } else if (event.type === "error") {
-          resolve({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
-        } else if (event.type === "end") {
-          resolve({ ok: true, via: "chrome.tts", ended: true });
-        }
-      },
-    };
-    if (message.voiceName) options.voiceName = message.voiceName;
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    // A silent timeout is not success. Linux Chrome often has no TTS engine;
-    // reporting ok here skipped the page speechSynthesis fallback and never spoke.
-    const timer = setTimeout(() => finish({ ok: false, error: "系统语音未开始", via: "chrome.tts", timedOut: true }), 1500);
-    const startSpeak = () => {
-      try {
-        chrome.tts.speak(text, {
-          ...options,
-          onEvent: (event) => {
-            options.onEvent(event);
-            if (event?.type === "start") {
-              clearTimeout(timer);
-              finish({ ok: true, via: "chrome.tts", started: true });
-            } else if (event?.type === "error") {
-              clearTimeout(timer);
-              finish({ ok: false, error: event.errorMessage || "系统语音失败", via: "chrome.tts" });
-            }
-          },
-        });
-      } catch (error) {
-        clearTimeout(timer);
-        finish({ ok: false, error: error?.message || String(error), via: "none" });
+    // getVoices and start are asynchronous. A seek/stop before either one
+    // completes must not cause an old sentence to speak over the next one.
+    const speech = { owner: speechOwner(sender), started: false, finish };
+    activeSpeech = speech;
+    const timer = setTimeout(() => {
+      const stop = activeSpeech === speech && speech.started;
+      finish({ ok: false, error: "系统语音未开始" });
+      if (stop) {
+        try { chrome.tts.stop(); } catch { /* already stopped */ }
       }
-    };
+    }, 1800);
+
+    function finish(value) {
+      clearTimeout(timer);
+      if (!value.started && activeSpeech === speech) activeSpeech = null;
+      resolve({ via: "chrome.tts", ...value });
+    }
+    function onEvent(event) {
+      if (["start", "word", "sentence"].includes(event?.type)) {
+        finish({ ok: true, started: true });
+        return;
+      }
+      if (!["end", "interrupted", "cancelled", "error"].includes(event?.type)) return;
+      if (event.type === "error") finish({ ok: false, error: event.errorMessage || "系统语音失败" });
+      else finish({ ok: true, ended: true });
+      if (sender.tab?.id != null && message.speechId != null && event.type !== "error") {
+        chrome.tabs.sendMessage(sender.tab.id, {
+          type: "system-tts-finished", speechId: message.speechId,
+        }, { frameId: sender.frameId || 0 }).catch(() => {});
+      }
+    }
     try {
       chrome.tts.getVoices((voices) => {
-        if (settled) return;
-        if (!Array.isArray(voices) || !voices.length) {
-          clearTimeout(timer);
-          finish({ ok: false, error: "没有可用的系统语音", via: "none" });
-          return;
+        if (activeSpeech !== speech) return finish({ ok: false, error: "已停止朗读" });
+        if (!voices?.length) return finish({ ok: false, error: "没有可用的系统语音" });
+        const options = {
+          lang: message.lang || "zh-CN",
+          rate: Math.min(1.45, Math.max(0.5, Number(message.rate) || 1)),
+          volume: Math.min(1, Math.max(0, Number(message.volume ?? 1))),
+          enqueue: false,
+          onEvent,
+        };
+        if (message.voiceName) options.voiceName = message.voiceName;
+        try {
+          speech.started = true;
+          chrome.tts.speak(text, options);
+        } catch (error) {
+          finish({ ok: false, error: error.message });
         }
-        startSpeak();
       });
     } catch (error) {
-      clearTimeout(timer);
-      finish({ ok: false, error: error?.message || String(error), via: "none" });
+      finish({ ok: false, error: error.message });
     }
   });
 }
@@ -246,7 +268,49 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+// Send only short, aligned batches from the extension origin. Network errors
+// and rate limits must not trigger one retry per line in every open player.
+const translations = new Map();
+let retryAfter = 0;
+
+async function translatePublic({ text, source, target }) {
+  if (typeof text !== "string" || !text.trim() || text.length > 12000
+    || !/^[a-zA-Z-]{2,15}$/.test(source) || !/^[a-zA-Z-]{2,15}$/.test(target)) {
+    throw new Error("翻译请求无效");
+  }
+  if (Date.now() < retryAfter) throw new Error("在线翻译限流，已保留原声");
+  const key = JSON.stringify([source, target, text]);
+  if (translations.has(key)) return translations.get(key);
+  const run = (async () => {
+    const query = new URLSearchParams({ client: "gtx", sl: source, tl: target, dt: "t" });
+    const response = await fetch("https://translate.googleapis.com/translate_a/single?" + query, {
+      method: "POST",
+      credentials: "omit",
+      body: new URLSearchParams({ q: text }),
+      signal: AbortSignal.timeout(6500),
+    });
+    if (response.status === 429) {
+      const seconds = Math.max(60, Number(response.headers.get("Retry-After")) || 0);
+      retryAfter = Date.now() + seconds * 1000;
+      throw new Error("在线翻译限流，已保留原声");
+    }
+    if (!response.ok) throw new Error("在线翻译不可用，已保留原声");
+    const payload = await response.json();
+    const value = (payload[0] || []).map((part) => part[0]).join("");
+    if (!value) throw new Error("译文为空，已保留原声");
+    return value;
+  })();
+  translations.set(key, run);
+  try { return await run; } finally { translations.delete(key); }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "translate-public") {
+    translatePublic(message)
+      .then((text) => sendResponse({ ok: true, text }))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || "在线翻译不可用" }));
+    return true;
+  }
   if (message?.type === "asr-ping") {
     sendResponse({ ok: true });
     return false;
@@ -260,18 +324,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "system-voices") {
     chrome.tts.getVoices((voices) => {
       sendResponse((voices || [])
-        .filter((voice) => /^ja\b/i.test(String(voice.lang || "")))
-        .map((voice) => ({ name: voice.voiceName, lang: voice.lang })));
+        .filter((voice) => /^(?:ja\b|zh(?:-CN|-Hans)?$)/i.test(String(voice.lang || "")) && !voice.remote)
+        .map((voice) => ({ name: voice.voiceName, lang: voice.lang, gender: voice.gender })));
     });
     return true;
   }
   if (message?.type === "system-tts-stop") {
-    try { chrome.tts?.stop?.(); } catch { /* ignore */ }
+    stopSystemTts(sender);
     sendResponse({ ok: true });
     return false;
   }
   if (message?.type === "system-tts-speak") {
-    speakSystemTts(message)
+    speakSystemTts(message, sender)
       .then((result) => sendResponse(result))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), via: "none" }));
     return true;
@@ -284,8 +348,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "tts") {
-    ensureOffscreen()
-      .then(() => askOffscreen(message.text, message.voice))
+    synthesizeOnce(message.text, message.voice)
       .then((result) => sendResponse(result))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;

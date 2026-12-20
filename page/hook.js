@@ -14,15 +14,20 @@
     const player = document.querySelector("#movie_player, #shorts-player");
     const response = player?.getPlayerResponse?.() || window.ytInitialPlayerResponse;
     const id = videoId();
-    const tracks = response?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
-    if (!id) return;
+    const renderer = response?.captions?.playerCaptionsTracklistRenderer;
+    const tracks = renderer?.captionTracks || [];
+    const audio = renderer?.audioTracks || [];
+    const defaultIndex = (audio[renderer?.defaultAudioTrackIndex] || audio[0])?.defaultCaptionTrackIndex;
+    if (!id || (response?.videoDetails?.videoId && response.videoDetails.videoId !== id)) return;
     window.postMessage({
       source: "tingyi",
       type: "tracks",
       videoId: id,
-      tracks: tracks.map((track) => ({
+      tracks: tracks.map((track, index) => ({
         baseUrl: track.baseUrl,
         languageCode: track.languageCode,
+        isDefault: index === defaultIndex,
+        isAutoTranslated: Boolean(track.isAutoTranslated),
         kind: track.kind || "",
         name: track.name?.simpleText
           || track.name?.runs?.map((run) => run.text).join("")

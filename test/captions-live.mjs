@@ -1,35 +1,81 @@
+// Check the same track selection, parsing and fallback logic as the player.
+// --browser uses a fresh headless Chromium profile and the real YouTube page.
+// Neither path starts voice synthesis, transcription or translation.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 
-eval(readFileSync(new URL("../lib/captions.js", import.meta.url), "utf8"));
-eval(readFileSync(new URL("../lib/segment.js", import.meta.url), "utf8"));
+const id = process.argv.slice(2).find((arg) => !arg.startsWith("--")) || "jNQXAC9IVRw";
+if (!/^[\w-]{11}$/.test(id)) throw new Error("Expected a YouTube video ID");
+const url = "https://www.youtube.com/watch?v=" + id;
+const source = (file) => readFileSync(new URL("../" + file, import.meta.url), "utf8");
+const scripts = ["catalog", "languages", "subs", "captions", "segment"]
+  .map((lib) => source("lib/" + lib + ".js")).join("\n");
+const adapter = source("content/sites/youtube.js");
 
-const videoId = "jNQXAC9IVRw";
-const response = await fetch(`https://www.youtube.com/watch?v=${videoId}&bpctr=9999999999&has_verified=1`, {
-  headers: {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept-Language": "en-US,en;q=0.9",
-  },
-});
-const html = await response.text();
-const player = globalThis.TingyiCaptions.extractAssigned(html, "ytInitialPlayerResponse");
-if (!player) {
-  console.error("no player response", response.status, html.slice(0, 120).replace(/\s+/g, " "));
-  process.exit(1);
+async function inspect(site) {
+  const loaded = await site.loadCues(site.video(), { sourceLang: "auto", targetLang: "zh-CN" });
+  if (!loaded?.cues?.length) return null;
+  const sentences = TingyiSegment.segmentCues(loaded.cues);
+  const original = await loaded.originalTask;
+  if (original) TingyiSegment.alignOriginal(sentences, original);
+  return {
+    captionLang: loaded.sourceLang, originalLang: loaded.originalLang,
+    cues: loaded.cues.length, sentences: sentences.length,
+    aligned: sentences.filter((row) => row.original).length,
+    usesPublishedTranslation: loaded.skipTranslation,
+  };
 }
-const tracks = globalThis.TingyiCaptions.tracksFromPlayer(player);
-const chosen = globalThis.TingyiCaptions.chooseTrack(tracks, "zh");
-console.log("tracks", tracks.map((track) => `${track.languageCode}:${track.kind || "manual"}`).join(", ") || "(none)");
-if (!chosen) {
-  console.log("no captions on this video");
-  process.exit(0);
+
+async function browserCheck() {
+  const { chromium } = createRequire(import.meta.url)("playwright");
+  const browser = await chromium.launch({
+    executablePath: process.env.TY_CHROME || undefined,
+    headless: true, args: ["--mute-audio"],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript({ content: scripts + "\n" + source("page/hook.js")
+      + "\nglobalThis.TingyiEngine = { maybeStart(site) { globalThis.testSite = site; } };\n" + adapter });
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 40000 });
+    await page.waitForFunction(() => testSite.video() && !testSite.isAd(testSite.video()), undefined, { timeout: 45000 });
+    return await page.evaluate("(" + inspect.toString() + ")(globalThis.testSite)");
+  } finally {
+    await browser.close();
+  }
 }
-const timed = await fetch(globalThis.TingyiCaptions.timedTextUrl(chosen.baseUrl), {
-  headers: { "User-Agent": "Mozilla/5.0" },
-});
-let raw = await timed.text();
-if (raw.startsWith(")]}'")) raw = raw.slice(raw.indexOf("\n") + 1);
-const cues = globalThis.TingyiCaptions.parseJson3(JSON.parse(raw));
-const sentences = globalThis.TingyiSegment.segmentCues(cues);
-console.log("chosen", chosen.languageCode, chosen.kind || "manual", "cues", cues.length, "sentences", sentences.length);
-console.log(sentences.slice(0, 2).map((sentence) => sentence.text).join(" / "));
-if (!sentences.length) process.exit(1);
+
+async function directCheck() {
+  const window = new EventTarget();
+  window.postMessage = () => {
+    const event = new Event("message");
+    event.source = window;
+    event.data = { source: "tingyi", type: "tracks", videoId: id, tracks: [] };
+    window.dispatchEvent(event);
+  };
+  const context = {
+    location: { href: url }, window, document: { querySelector: () => null },
+    URL, setTimeout, clearTimeout, AbortSignal,
+    fetch: async (...args) => {
+      try {
+        const response = await fetch(...args);
+        if (!response.ok) console.warn(new URL(args[0]).pathname, response.status);
+        return response;
+      } catch (error) {
+        console.warn(new URL(args[0]).pathname, error.cause?.code || error.message);
+        throw error;
+      }
+    },
+    TingyiEngine: { maybeStart(site) { context.site = site; } },
+  };
+  runInNewContext(scripts + "\n" + adapter, context);
+  return runInNewContext("(" + inspect.toString() + ")(site)", context);
+}
+
+const report = await (process.argv.includes("--browser") ? browserCheck() : directCheck());
+if (!report?.sentences) {
+  console.error("No usable captions. Track URLs can be empty, unavailable or rate-limited. Try the player with --browser.");
+  process.exitCode = 1;
+} else {
+  console.log({ id, ...report });
+}

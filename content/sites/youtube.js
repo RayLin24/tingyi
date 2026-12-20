@@ -1,4 +1,7 @@
 (function () {
+  let latest = null;
+  let captionRetryAt = 0;
+
   function playerEl() {
     return document.querySelector("#movie_player, #shorts-player");
   }
@@ -44,6 +47,7 @@
       const response = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
         method: "POST",
         credentials: "include",
+        signal: AbortSignal.timeout(4500),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           context: {
@@ -61,6 +65,7 @@
       });
       if (response.ok) {
         const player = await response.json();
+        if (player.videoDetails?.videoId && player.videoDetails.videoId !== videoId) return [];
         const tracks = TingyiCaptions.tracksFromPlayer(player);
         if (tracks.length) return tracks;
       }
@@ -74,26 +79,84 @@
     }
     const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`, {
       credentials: "include",
+      signal: AbortSignal.timeout(5000),
     });
     const html = await response.text();
     const player = TingyiCaptions.extractAssigned(html, "ytInitialPlayerResponse");
     return TingyiCaptions.tracksFromPlayer(player);
   }
 
+  async function readTrack(track) {
+    if (!track?.baseUrl || Date.now() < captionRetryAt) return null;
+    try {
+      const url = new URL(TingyiCaptions.timedTextUrl(track.baseUrl));
+      if (url.protocol !== "https:" || !/(^|\.)youtube\.com$/.test(url.hostname)
+        || !/^\/(?:api\/)?timedtext\/?$/.test(url.pathname)) return null;
+      const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(5000) });
+      if (response.status === 429) captionRetryAt = Date.now() + Math.max(60, Number(response.headers.get("Retry-After")) || 0) * 1000;
+      if (!response.ok) return null;
+      const raw = (await response.text()).replace(/^\)\]\}'[^\n]*\n/, "").trim();
+      if (!raw) return null;
+      const cues = TingyiCaptions.parseJson3(JSON.parse(raw));
+      return cues.length ? cues : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadCaptionPair(tracks, settings, fetchTrack) {
+    const { targetLang, sourceLang } = settings;
+    const ranked = TingyiCaptions.rankTracks(tracks, targetLang, sourceLang);
+    const chosen = ranked[0];
+    if (!chosen) return null;
+    const spoken = sourceLang !== "auto" ? sourceLang
+      : ranked.find((track) => track.kind === "asr")?.languageCode
+        || ranked.find((track) => track.isDefault && !track.skipTranslation)?.languageCode
+        || (TingyiLang.family(targetLang) === "zh" ? "en" : "");
+    const originalTrack = chosen.skipTranslation && !TingyiLang.sameLanguage(spoken, targetLang)
+      ? ranked.find((track) => !track.skipTranslation && (!spoken || TingyiLang.sameLanguage(spoken, track.languageCode)))
+      : null;
+    const originalTask = originalTrack ? fetchTrack(originalTrack) : null;
+    const primary = await fetchTrack(chosen);
+    if (primary) {
+      return {
+        cues: primary, sourceLang: chosen.languageCode, skipTranslation: chosen.skipTranslation,
+        originalTask, originalLang: originalTrack?.languageCode,
+        note: chosen.skipTranslation ? "视频自带字幕" : "",
+      };
+    }
+    // Empty HTTP 200 responses are common. Try another useful track before
+    // falling back to speech recognition, without requesting every language.
+    const alternatives = ranked.slice(1).filter((track) => track.skipTranslation
+      || track === originalTrack || track.isDefault || track.kind === "asr"
+      || TingyiLang.sameLanguage(track.languageCode, chosen.languageCode));
+    for (const track of alternatives.slice(0, 3)) {
+      const cues = await fetchTrack(track);
+      if (cues) return {
+        cues, sourceLang: track.languageCode, skipTranslation: track.skipTranslation,
+        originalTask: track.skipTranslation ? originalTask : null, originalLang: originalTrack?.languageCode,
+      };
+    }
+    return null;
+  }
+
   async function cuesFromVideo(video, settings) {
     if (!video) return null;
-    const list = [...(video.textTracks || [])];
-    list.forEach((track) => {
-      if (track.mode === "disabled") track.mode = "hidden";
-    });
-    if (list.length) await new Promise((resolve) => setTimeout(resolve, 1500));
-    const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
-    if (found?.cues?.length) return found;
+    const disabled = [...(video.textTracks || [])].filter((track) =>
+      track.mode === "disabled" && ["captions", "subtitles"].includes(track.kind));
+    try {
+      disabled.forEach((track) => { track.mode = "hidden"; });
+      if (disabled.length) await new Promise((resolve) => setTimeout(resolve, 1200));
+      const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
+      if (found?.cues?.length) return found;
+    } finally {
+      disabled.forEach((track) => { if (track.mode === "hidden") track.mode = "disabled"; });
+    }
     const elements = [...video.querySelectorAll("track")];
     for (const element of elements) {
       if (!element.src) continue;
       try {
-        const response = await fetch(element.src);
+        const response = await fetch(element.src, { signal: AbortSignal.timeout(4500) });
         if (!response.ok) continue;
         const cues = TingyiSubs.parseCaptionFile(await response.text());
         if (!cues.length) continue;
@@ -135,31 +198,28 @@
     },
     async loadCues(video, settings) {
       const videoId = currentVideoId();
-      if (videoId) {
+      if (videoId && Date.now() >= captionRetryAt) {
         try {
+          const key = [videoId, settings.sourceLang, settings.targetLang].join("|");
+          if (latest?.key === key && latest.until > Date.now()) return latest.value;
+          const pending = new Map();
+          const fetchTrack = (track) => {
+            if (!pending.has(track.baseUrl)) pending.set(track.baseUrl, readTrack(track));
+            return pending.get(track.baseUrl);
+          };
           const tracks = await loadTracks(videoId);
-          const track = TingyiCaptions.chooseTrack(tracks, settings.targetLang, settings.sourceLang);
-          if (track) {
-            const response = await fetch(TingyiCaptions.timedTextUrl(track.baseUrl), { credentials: "include" });
-            if (!response.ok) throw new Error("字幕下载失败");
-            let raw = await response.text();
-            if (raw.startsWith(")]}'")) raw = raw.slice(raw.indexOf("\n") + 1);
-            const payload = JSON.parse(raw);
-            const cues = TingyiCaptions.parseJson3(payload);
-            if (cues?.length) {
-              let note = "";
-              if (settings.sourceLang !== "auto"
-                && !TingyiLang.sameLanguage(track.languageCode, settings.sourceLang)
-                && !track.skipTranslation) {
-                note = `没有 ${TingyiLang.labelOf(settings.sourceLang)} 字幕，改用 ${track.languageCode}`;
-              }
-              return {
-                cues,
-                sourceLang: track.languageCode,
-                skipTranslation: track.skipTranslation,
-                note,
-              };
+          let loaded = await loadCaptionPair(tracks, settings, fetchTrack);
+          // The page can expose a different valid URL after a navigation or
+          // pre-roll. Do not retry the identical empty URL or a rate limit.
+          if (!loaded && tracks.length && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
+            const message = await requestTracks();
+            if (message?.videoId === videoId && message.tracks?.length) {
+              loaded = await loadCaptionPair(message.tracks, settings, fetchTrack);
             }
+          }
+          if (loaded) {
+            if (currentVideoId() === videoId) latest = { key, value: loaded, until: Date.now() + 120000 };
+            return loaded;
           }
         } catch {
           /* The caption API can be blocked. A track on the player is the fallback. */

@@ -1,122 +1,159 @@
 const app = document.querySelector("#app");
-const dubButton = document.querySelector("[data-dub]");
-const localButton = document.querySelector("[data-local]");
-const fine = document.querySelector("[data-fine]");
-const counts = TingyiLang.stats();
-fine.textContent = `${counts.languages} languages · ${counts.voices} voices · ${counts.locales} regional variants. Edge 公开神经音色，不是付费云音色库。`;
-
+let settings = TingyiLang.DEFAULTS;
+let prepared = null;
+let busy = false;
+let generation = 0;
 const ui = TingyiControls.mount(app, {
   variant: "popup",
-  catalog: true,
   onChange: async (patch) => {
-    const settings = await TingyiSettings.save(patch);
-    ui.update(settings);
+    try {
+      update(await TingyiSettings.save(patch));
+    } catch {
+      hint("保存失败，请重新打开听译。");
+    }
   },
 });
+const dub = app.querySelector("[data-dub]");
+const fine = app.querySelector("[data-fine]");
 
-TingyiSettings.load().then((settings) => ui.update(settings));
+function hint(text = "") {
+  fine.textContent = text;
+  fine.hidden = !text;
+}
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes[TingyiSettings.KEY]) return;
-  ui.update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
-});
+function update(next) {
+  settings = next;
+  ui.update(settings);
+}
 
-// Checked before the click. permissions.request is only used when the site
-// is not allowed yet, and it is called in the click itself. A click that is
-// not a real user gesture never settles that call.
-let prepared = null;
+function refreshAction() {
+  const active = Boolean(prepared?.enabled);
+  dub.disabled = busy || !prepared?.tab?.id || prepared.blocked;
+  ui.setAction(active, busy ? "正在准备…" : prepared?.needsRequest ? "允许访问并配音" : "");
+}
 
 async function prepare() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) {
-    prepared = { tab: null };
-    return prepared;
-  }
-  const plan = TingyiSettings.siteAccessPlan(tab.url, false);
-  let url = null;
-  try { url = new URL(tab.url); } catch { url = null; }
-  let needsRequest = false;
-  if (plan.optional) needsRequest = !(await chrome.permissions.contains({ origins: [plan.pattern] }));
-  prepared = { tab, url, ...plan, needsRequest };
-  return prepared;
-}
-
-dubButton.disabled = true;
-fine.textContent = "正在确认当前网站…";
-prepare().finally(() => {
-  dubButton.disabled = false;
-  if (!prepared?.tab) fine.textContent = "找不到当前页面。";
-  else if (prepared.blocked || prepared.internal) fine.textContent = "这个页面不能配音。本地文件用旁边的按钮。";
-  else if (prepared.needsRequest) fine.textContent = "第一次配这个网站时，点按钮后在浏览器里允许。";
-  else fine.textContent = `${counts.languages} languages · ${counts.voices} voices · ${counts.locales} regional variants. Edge 公开神经音色，不是付费云音色库。`;
-});
-chrome.tabs.onActivated.addListener(() => { prepare(); });
-chrome.tabs.onUpdated.addListener((_id, _info, tab) => {
-  if (tab.active) prepare();
-});
-
-async function enableTab(tabId) {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    try {
-      await chrome.tabs.sendMessage(tabId, { type: "tingyi-enable" });
-      return true;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  return false;
-}
-
-dubButton.addEventListener("click", () => {
-  if (!prepared) {
-    fine.textContent = "再点一次。";
-    prepare();
-    return;
-  }
-  const snap = prepared;
-  if (!snap.tab?.id || !snap.url) {
-    fine.textContent = snap.blocked ? "这个页面不能配音。" : "找不到当前页面。";
-    return;
-  }
-  if (snap.internal || snap.blocked) {
-    fine.textContent = "这个页面不能配音。本地文件用旁边的按钮。";
-    return;
-  }
-  const finish = async () => {
-    if (snap.optional) {
-      const response = await chrome.runtime.sendMessage({
-        type: "allow-origin",
-        pattern: snap.pattern,
-        tabId: snap.tab.id,
-      });
-      if (!response?.ok) {
-        fine.textContent = response?.error || "注入失败";
-        return;
-      }
-    }
-    const ok = await enableTab(snap.tab.id);
-    fine.textContent = ok ? "已在当前页面打开听译。" : "页面还没准备好。刷新后再点一次。";
-    if (ok) window.close();
-  };
-  if (!snap.needsRequest) {
-    finish();
-    return;
-  }
-  // Called in this click, before any await, so the browser still has the gesture.
-  chrome.permissions.request({ origins: [snap.pattern] }).then((granted) => {
-    if (!granted) {
-      fine.textContent = "没有允许这个网站，所以还不能配。";
-      prepared = null;
-      prepare();
+  const gen = ++generation;
+  prepared = null;
+  refreshAction();
+  hint();
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (gen !== generation) return;
+    if (!tab?.id || !tab.url) {
+      ui.setStatus("未找到页面");
+      hint("打开视频页面，或选择本地视频。");
       return;
     }
-    snap.needsRequest = false;
-    return finish();
-  }).catch(() => {
-    fine.textContent = "没有允许这个网站，所以还不能配。";
-  });
-});
+    const plan = TingyiSettings.siteAccessPlan(tab.url, false);
+    const needsRequest = plan.optional && !(await chrome.permissions.contains({ origins: [plan.pattern] }));
+    const status = !plan.blocked && !needsRequest
+      ? await chrome.tabs.sendMessage(tab.id, { type: "tingyi-status" }).catch(() => null) : null;
+    if (gen !== generation) return;
+    prepared = { tab, ...plan, needsRequest, enabled: Boolean(status?.enabled) };
+    if (plan.blocked) {
+      ui.setStatus("等待视频");
+      hint("请打开视频页面，或选择右上角的本地视频。");
+    } else if (needsRequest) {
+      ui.setStatus("需要网站授权");
+      hint("首次使用，请允许听译访问 " + new URL(tab.url).hostname + "。");
+    } else if (prepared.enabled) {
+      ui.setStatus(status.status || "配音中", status.kind);
+    } else {
+      ui.setStatus(status?.ok ? "配音已就绪" : "等待视频", status?.ok ? "sync" : "info");
+      if (plan.known && !status?.ok) hint("请先打开视频。刚安装或更新后，需要刷新视频页面。");
+    }
+  } catch {
+    ui.setStatus("读取页面失败", "error");
+    hint("请刷新视频页，再打开听译。");
+  } finally {
+    if (gen === generation) refreshAction();
+  }
+}
 
-localButton.addEventListener("click", () => {
+// The popup receives the actual user gesture. Downloading a language pack
+// in the content script after a tabs message can lose that activation.
+async function warmPair(tabId, status) {
+  if (!globalThis.Translator) return;
+  // Give a published target-language track time to arrive before asking
+  // Chrome for a translation pack the video won't need.
+  for (let attempt = 0; status?.mode === "idle" && attempt < 6; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    status = await chrome.tabs.sendMessage(tabId, { type: "tingyi-status" }).catch(() => null);
+  }
+  if (!status?.enabled || status.skipTranslation) return;
+  const automatic = status.sourceLang || "en";
+  const sourceLanguage = TingyiLang.translatorCode(settings.sourceLang === "auto" ? automatic : settings.sourceLang);
+  const targetLanguage = TingyiLang.translatorCode(settings.targetLang);
+  if (!sourceLanguage || !targetLanguage || sourceLanguage === targetLanguage) return;
+  const pair = { sourceLanguage, targetLanguage };
+  try {
+    const available = await Translator.availability(pair);
+    if (available !== "downloadable" && available !== "downloading") return;
+    ui.setStatus("准备本机翻译…");
+    const model = await Translator.create({ ...pair, monitor(monitor) {
+      monitor.addEventListener("downloadprogress", (event) => {
+        ui.setStatus("准备本机翻译 " + Math.round(event.loaded * 100) + "%");
+      });
+    } });
+    model.destroy?.();
+  } catch { /* The content script can still use an existing track or online translation. */ }
+}
+
+async function run() {
+  const snap = prepared;
+  if (busy || !snap?.tab?.id || snap.blocked) return;
+  ui.stopPreview();
+  busy = true;
+  refreshAction();
+  hint();
+  try {
+    // Keep permissions.request in the click, before any asynchronous checks.
+    if (snap.needsRequest) {
+      const granted = await chrome.permissions.request({ origins: [snap.pattern] });
+      if (!granted) { hint("未授权，听译不会访问这个网站。"); return; }
+      snap.needsRequest = false;
+    }
+    if (snap.optional && !snap.enabled) {
+      const result = await chrome.runtime.sendMessage({ type: "allow-origin", pattern: snap.pattern, tabId: snap.tab.id });
+      if (!result?.ok) throw new Error("该页面无法加载听译，请刷新页面后重试。");
+    }
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const response = await chrome.tabs.sendMessage(snap.tab.id, {
+        type: snap.enabled ? "tingyi-disable" : "tingyi-enable",
+      }).catch(() => null);
+      if (response?.ok) {
+        // Do not hold playback behind a language-pack download. A video
+        // with a published translation doesn't need the model at all.
+        if (!snap.enabled) {
+          await Promise.race([warmPair(snap.tab.id, response), new Promise((resolve) => setTimeout(resolve, 8000))]);
+        }
+        window.close();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    ui.setStatus("未找到视频", "error");
+    hint("请先播放视频。若已在播放，请刷新页面后重试。");
+  } catch (error) {
+    ui.setStatus("启动失败", "error");
+    hint(error.message || "请刷新视频页面后重试。");
+  } finally {
+    busy = false;
+    refreshAction();
+  }
+}
+
+dub.addEventListener("click", run);
+app.querySelector("[data-local]").addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("local/player.html") });
 });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[TingyiSettings.KEY]) update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
+});
+chrome.tabs.onActivated.addListener(() => { if (!busy) prepare(); });
+chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+  if (!busy && tab.active && (info.url || info.status === "complete")) prepare();
+});
+dub.disabled = true;
+TingyiSettings.load().then(update).finally(prepare);

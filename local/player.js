@@ -3,20 +3,29 @@ const videoInput = document.querySelector("[data-video]");
 const subsInput = document.querySelector("[data-subs]");
 let cues = null;
 let key = "";
+let revision = 0;
 
 videoInput.addEventListener("change", () => {
   const file = videoInput.files?.[0];
   if (!file) return;
-  if (video.src) URL.revokeObjectURL(video.src);
+  if (video.src) {
+    URL.revokeObjectURL(video.src);
+    // Keep captions selected before the first media file, but never read
+    // the previous recording’s words over a new file.
+    cues = null;
+    subsInput.value = "";
+  }
   video.src = URL.createObjectURL(file);
-  key = `${file.name}:${file.size}:${file.lastModified}`;
+  key = `local:${++revision}`;
 });
 
 subsInput.addEventListener("change", async () => {
   const file = subsInput.files?.[0];
   if (!file) return;
-  cues = TingyiSubs.parseCaptionFile(await file.text());
-  key = `${key}:subs:${file.name}:${file.size}`;
+  const parsed = TingyiSubs.parseCaptionFile(await file.text());
+  if (subsInput.files?.[0] !== file) return;
+  cues = parsed;
+  key = `local:${++revision}`;
 });
 
 TingyiEngine.start({
