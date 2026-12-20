@@ -1,0 +1,53 @@
+import { KokoroTTS, env } from "../lib/kokoro/kokoro.web.js";
+
+env.wasmPaths = chrome.runtime.getURL("lib/kokoro/");
+
+let tokenizerPromise = null;
+let modelPromise = null;
+
+function tokenizer() {
+  if (!tokenizerPromise) {
+    tokenizerPromise = new Promise((resolve, reject) => {
+      kuromoji.builder({ dicPath: "/lib/kuromoji/dict" }).build((error, built) => {
+        if (error) reject(error);
+        else resolve(built);
+      });
+    });
+  }
+  return tokenizerPromise;
+}
+
+function model() {
+  if (!modelPromise) {
+    modelPromise = KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+      dtype: "q8",
+      device: "wasm",
+    });
+  }
+  return modelPromise;
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const step = 0x8000;
+  for (let index = 0; index < bytes.length; index += step) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + step));
+  }
+  return btoa(binary);
+}
+
+async function speak(text, voiceId) {
+  const spoken = String(text || "").trim();
+  if (!spoken) throw new Error("没有可朗读的文本");
+  const voice = String(voiceId || "jf_alpha").replace(/^kokoro:/, "") || "jf_alpha";
+  const tokens = (await tokenizer()).tokenize(spoken);
+  const phonemes = globalThis.TingyiJaPhoneme.phonemizeReadings(tokens);
+  if (!phonemes) throw new Error("这句话没有读出日语音素");
+  const tts = await model();
+  const { input_ids: ids } = tts.tokenizer(phonemes, { truncation: true });
+  const audio = await tts.generate_from_ids(ids, { voice, speed: 1 });
+  const wav = new Uint8Array(audio.toWav());
+  return { audio: bytesToBase64(wav), phonemes, bytes: wav.byteLength };
+}
+
+globalThis.TingyiKokoro = { speak };
