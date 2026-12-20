@@ -64,6 +64,36 @@ test("fetch original and target concurrently, even when target finishes first; c
   assert.equal(app.hits.length, 4);
 });
 
+test("default authored captions beat an inconsistent automatic language, including for bilingual playback", async () => {
+  const tracks = [track("pl", "asr"), track("en")];
+  const app = harness(tracks, (lang) => caption(lang), undefined, 1);
+  assert.equal((await app.load()).sourceLang, "en");
+  assert.deepEqual(app.hits, ["en"]);
+  assert.equal((await app.load({ ...settings, sourceLang: "pl-PL" })).sourceLang, "pl");
+  const bilingual = harness([...tracks, track("zh-CN")], (lang) => caption(lang), undefined, 1);
+  const chosen = await bilingual.load();
+  assert.equal(chosen.originalLang, "en");
+  assert.equal((await chosen.originalTask)[0].text, "en");
+  assert.deepEqual(bilingual.hits, ["en", "zh-CN"]);
+});
+
+test("the original audio's ASR takes precedence over captions of dubbed tracks", async () => {
+  const tracks = [track("ar", "asr"), track("pl", "asr"), track("en", "asr")];
+  const app = harness(tracks, caption, undefined, 2);
+  assert.equal((await app.load()).sourceLang, "en");
+  assert.deepEqual(app.hits, ["en"]);
+  const explicit = harness(tracks, caption, undefined, 2);
+  assert.equal((await explicit.load({ ...settings, sourceLang: "pl" })).sourceLang, "pl");
+  const bilingual = harness([...tracks, track("zh-Hans")], caption, undefined, 2);
+  const result = await bilingual.load();
+  assert.equal(result.originalLang, "en");
+  assert.equal((await result.originalTask)[0].text, "en");
+  const empty = harness(tracks, (lang) => lang === "en" ? new Response("") : caption(lang),
+    tracks.map((t) => ({ ...t, isDefault: t.languageCode === "en" })), 2);
+  assert.equal(await empty.load(), null);
+  assert.deepEqual(empty.hits, ["en"]);
+});
+
 test("an empty preferred track reuses the original request without falling back to the wrong language", async () => {
   const app = harness([track("ar"), track("en"), track("zh-CN")],
     (lang) => lang === "en" ? caption("Hello.") : new Response(""), undefined, 1);

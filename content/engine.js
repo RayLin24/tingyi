@@ -1,4 +1,5 @@
 (function (root) {
+  const STARTUP_LIMIT_MS = 4200;
   const WAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 8c1.4 1.2 2 2.5 2 4s-.6 2.8-2 4"/><path d="M19 5.5c2.2 2 3.2 4 3.2 6.5s-1 4.5-3.2 6.5"/></svg>';
 
   function wait(ms) {
@@ -48,6 +49,7 @@
       hiddenTracks: new Map(),
       statusTimer: 0,
       speechId: 0,
+      nextVoiceRetry: 0,
       sessionId: 0,
       videoEvents: null,
       sourceLang: "",
@@ -97,7 +99,7 @@
     const sub = document.createElement("div");
     sub.className = "ty-sub";
     sub.hidden = true;
-    sub.innerHTML = '<div class="ty-sub-main"></div><div class="ty-sub-source"></div>';
+    sub.innerHTML = '<div class="ty-sub-text"><div class="ty-sub-main"></div><div class="ty-sub-source"></div></div>';
     const subMain = sub.querySelector(".ty-sub-main");
     const subSource = sub.querySelector(".ty-sub-source");
 
@@ -139,7 +141,7 @@
         else delete row.correction;
         row.translated = value || "";
         row.error = "";
-        state.cache.delete(index);
+        discardEntry(state.cache.get(index));
         state.finished = -1;
         stopAudio();
         prefetch(index, state.gen);
@@ -195,6 +197,10 @@
       if (panel.parentElement !== rootEl) rootEl.append(panel);
       if (sub.parentElement !== rootEl) rootEl.append(sub);
       if (badge.parentElement !== rootEl) rootEl.append(badge);
+      const video = adapter.video?.();
+      const videoBox = video?.getBoundingClientRect();
+      const rootBox = rootEl.getBoundingClientRect();
+      const reel = video && adapter.reelInsets?.(video, videoBox);
       const host = adapter.controls?.();
       if (host) {
         button.classList.remove("ty-btn-float");
@@ -212,55 +218,50 @@
         if (anchor && button.isConnected && toolsButton.nextElementSibling !== button) {
           try { anchor.insertBefore(toolsButton, button); } catch { anchor.append(toolsButton); }
         }
-      } else if (adapter.video?.()) {
+      } else if (video) {
         button.classList.add("ty-btn-float");
         toolsButton.classList.add("ty-btn-float");
         if (button.parentElement !== rootEl) rootEl.append(button);
         if (toolsButton.parentElement !== rootEl) rootEl.append(toolsButton);
-        const video = adapter.video();
-        const videoBox = video.getBoundingClientRect();
-        const rootBox = rootEl.getBoundingClientRect();
-        button.style.left = `${videoBox.right - rootBox.left - 44}px`;
-        button.style.top = `${videoBox.bottom - rootBox.top - 44}px`;
-        toolsButton.style.left = `${videoBox.right - rootBox.left - 86}px`;
-        toolsButton.style.top = `${videoBox.bottom - rootBox.top - 44}px`;
+        const x = videoBox.right - rootBox.left - (reel ? reel.right + 36 : 44);
+        const y = (reel ? videoBox.top + reel.top : videoBox.bottom - 44) - rootBox.top;
+        button.style.left = x + "px";
+        toolsButton.style.left = (x - 42) + "px";
+        toolsButton.style.top = button.style.top = y + "px";
       }
       const floating = ui.sheet;
       if (floating && !floating.hidden && floating.parentElement !== rootEl) rootEl.append(floating);
-      const video = adapter.video?.();
       if (!video) return;
-      const videoBox = video.getBoundingClientRect();
-      const rootBox = rootEl.getBoundingClientRect();
       const size = state.settings?.subtitleSize ?? 18;
       const pos = state.settings?.subtitlePosition ?? 12;
       sub.style.left = `${videoBox.left - rootBox.left + (videoBox.width / 2)}px`;
-      sub.style.bottom = `${rootBox.bottom - videoBox.bottom + (videoBox.height * pos / 100)}px`;
-      sub.style.width = `${Math.max(120, Math.min(videoBox.width * 0.9, 760))}px`;
+      const inset = Math.max(reel?.bottom || 0, videoBox.height * pos / 100);
+      sub.style.bottom = `${rootBox.bottom - videoBox.bottom + inset}px`;
+      state.captionWidth = Math.max(120, Math.min(videoBox.width * 0.9, 760));
+      sub.style.width = state.captionWidth + "px";
       sub.style.fontSize = `${size}px`;
       sub.style.transform = "translateX(-50%)";
       badge.style.left = `${videoBox.left - rootBox.left + 12}px`;
-      badge.style.top = `${videoBox.top - rootBox.top + 12}px`;
+      badge.style.top = `${videoBox.top - rootBox.top + (reel ? reel.top + 50 : 12)}px`;
       const rect = button.getBoundingClientRect();
-      const left = Math.max(0, videoBox.left - rootBox.left);
       const right = Math.max(0, rootBox.right - videoBox.right);
       const margin = Math.max(8, Math.min(14, videoBox.width * .02));
       const bar = rect.height && rect.top > videoBox.top ? rect.top : videoBox.bottom - 46;
-      const top = Math.max(videoBox.top, 0) + margin;
-      const bottom = Math.min(bar - 8, innerHeight - margin);
+      const top = reel ? Math.max(rect.bottom + 8, margin) : Math.max(videoBox.top, 0) + margin;
+      const bottom = Math.min(reel ? videoBox.bottom - margin : bar - 8, innerHeight - margin);
       const room = Math.max(110, bottom - top);
-      const width = Math.min(354, videoBox.width - margin * 2, innerWidth - margin * 2);
       sub.style.visibility = "";
       for (const card of [panel, floating]) {
         if (!card || card.hidden) continue;
-        // Leave the center of the picture clear, including on YouTube's
-        // wide control bar, where our button sits far from the right edge.
-        const anchor = rect.width ? rootBox.right - rect.right - (width - rect.width) / 2 : right + margin;
+        const width = Math.min(card === panel ? 316 : 354, videoBox.width - margin * 2, innerWidth - margin * 2);
+        card.classList.toggle("ty-narrow", width < 286);
+        // Keep the panel on the right edge so most of the image is visible.
         card.style.width = Math.max(0, width) + "px";
         card.style.setProperty("--ty-room", room + "px");
         card.style.left = "auto";
-        card.style.top = "auto";
-        card.style.bottom = Math.max(4, rootBox.bottom - bottom) + "px";
-        card.style.right = Math.max(right + margin, Math.min(rootBox.width - left - width - margin, anchor)) + "px";
+        card.style.top = reel ? (top - rootBox.top) + "px" : "auto";
+        card.style.bottom = reel ? "auto" : Math.max(4, rootBox.bottom - bottom) + "px";
+        card.style.right = right + margin + "px";
         keepSubtitleClear(sub, card, videoBox, rootBox);
       }
     }
@@ -285,13 +286,15 @@
         ? cardBox.right + pad + space / 2
         : videoBox.left + pad + space / 2;
       subtitle.style.left = `${center - rootBox.left}px`;
-      subtitle.style.width = `${Math.min(space, 760)}px`;
+      state.captionWidth = Math.min(space, 760);
+      subtitle.style.width = state.captionWidth + "px";
     }
 
     function openPanel() {
       clearTimeout(closeTimer);
       ui.closeSheet();
       panel.hidden = false;
+      if (state.mode === "no-captions") paintBadge();
       placeOverlays();
     }
 
@@ -327,18 +330,54 @@
       if (!show) return;
       badge.textContent = state.lastStatus;
       badge.dataset.kind = state.statusKind;
+      badge.classList.toggle("ty-no-captions", state.mode === "no-captions");
+      if (state.mode === "no-captions") {
+        const note = document.createElement("div");
+        note.textContent = "首次听写需下载 Whisper 语音识别模型";
+        const buttons = document.createElement("div");
+        const action = (label, handler) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = label;
+          btn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.isTrusted || state.mode !== "no-captions" || !state.settings.enabled
+              || state.videoKey !== adapter.videoKey?.()) return;
+            handler();
+          });
+          buttons.append(btn);
+        };
+        action("重试字幕", () => {
+          resetMedia();
+          state.videoKey = "";
+          boot();
+        });
+        action("启用听写", () => {
+          state.mode = "asr";
+          setStatus("已启用本机听写，播放后开始");
+          tick();
+        });
+        action("关闭配音", toggle);
+        badge.append(note, buttons);
+        state.statusTimer = setTimeout(() => {
+          if (!badge.matches(":hover, :focus-within")) badge.hidden = true;
+        }, 12000);
+        return;
+      }
       state.statusTimer = setTimeout(() => { badge.hidden = true; }, state.statusKind === "error" ? 5500 : 2800);
     }
 
     function hideSub() {
       sub.hidden = true;
       state.subKey = null;
+      state.pages = null;
     }
 
     function hideNativeCaptions(video, restore = false) {
       const node = video || state.bound;
       const hide = Boolean(!restore && state.settings?.enabled && state.settings.subtitleMode !== "off"
-        && state.mode !== "idle" && !adapter.isAd?.(node));
+        && (state.mode === "captions" || state.mode === "asr") && !adapter.isAd?.(node));
       if (!hide) {
         for (const [track, mode] of state.hiddenTracks) {
           if (track.mode === "hidden") track.mode = mode;
@@ -391,16 +430,50 @@
       });
     }
 
-    function showSub(segment, partial) {
+    function showSub(segment, partial, index = -1) {
       const mode = state.settings?.subtitleMode || "bilingual";
       if (mode === "off") {
         hideSub();
         return;
       }
       hideNativeCaptions();
-      const translated = segment?.translated || "";
-      const source = segment?.original || (state.skipTranslation && translated ? translated : segment?.text) || partial || "";
-      const original = segment?.original ? { text: source } : segment;
+      let translated = segment?.translated || "";
+      let source = segment?.original || (state.skipTranslation && translated ? translated : segment?.text) || partial || "";
+      let original = segment?.original ? { text: source } : segment;
+      if (translated && source && source !== translated && mode !== "original" && state.mode === "captions"
+        && root.TingyiLang.family(state.settings.targetLang) === "zh") {
+        const size = state.settings.subtitleSize || 18;
+        const width = state.captionWidth || 600;
+        const duration = state.bound?.duration;
+        const pageKey = [mode, source, translated, size, width, duration].join("\n");
+        if (state.pages?.row !== segment || state.pages.key !== pageKey) {
+          const content = { ...segment, text: source, words: original?.words };
+          const frames = root.TingyiSegment.subtitleFrames(content, width, size, duration, mode === "bilingual");
+          state.pages = { row: segment, key: pageKey, frames };
+        }
+        const layout = state.pages;
+        const pages = layout.frames;
+        let n = Math.max(0, root.TingyiSegment.indexAt(pages, state.bound?.currentTime || 0));
+        const entry = state.cache.get(index);
+        if (pages.length > 1 && entry?.from === index && entry.to === index) {
+          if (state.clip && state.playing === index) {
+            if (layout.audio !== state.clip) {
+              layout.audio = state.clip;
+              layout.cuts = root.TingyiSegment.narrationPauses(pages, entry.ready?.buffer);
+            }
+            if (layout.cuts) n = layout.cuts.findLastIndex((t) => t <= state.clip.currentTime);
+          } else if (layout.cuts && state.finished === index) n = pages.length - 1;
+        }
+        // The original words always follow the speaker. The translated
+        // line can turn at a pause in the dubbed voice instead.
+        translated = pages[Math.max(0, n)].translated;
+        if (original?.words?.length || source.length * size * 0.43 > width - 26) {
+          const sourcePage = original?.words?.length
+            ? root.TingyiSegment.indexAt(pages, state.bound?.currentTime || 0) : n;
+          original = pages[Math.max(0, sourcePage)];
+          source = original.text;
+        }
+      }
       const active = root.TingyiSegment.wordAt(original, state.bound?.currentTime);
       const key = [mode, source, translated, active?.start, segment?.error].join("\n");
       if (!sub.hidden && state.subKey === key) return;
@@ -529,6 +602,18 @@
       const on = (name, fn) => video.addEventListener(name, fn, { signal: state.videoEvents.signal });
       state.buffering = false;
       const resume = () => {
+        const held = state.startup;
+        // YouTube can replay twice in quick succession while initializing.
+        // Keep the original deadline, never fight a continuous play loop,
+        // and let keyboard/pointer input or a seek take precedence.
+        if (held?.guardUntil > performance.now() && held.restarts < 2 && !video.paused && !video.seeking
+          && !video.ended && !adapter.isAd?.(video) && adapter.videoKey?.() === held.key
+          && Math.abs(video.currentTime - held.time) < 0.65) {
+          held.restarts++;
+          held.time = video.currentTime;
+          video.pause();
+          if (video.paused) return;
+        }
         if (!video.paused) endStartup(false);
         state.buffering = false;
         tick();
@@ -550,7 +635,7 @@
         stopAudio();
         unduck();
         hideSub();
-        state.finished = -1;
+        enterAt(video);
         state.followQueue = [];
         if (state.mode === "asr") restartAsr();
       });
@@ -650,6 +735,7 @@
     function createSession(segments, source) {
       return root.TingyiDubbing.createSession({
         segments, source, target: state.settings.targetLang,
+        title: adapter.title?.() || "",
         glossary: state.settings.glossary,
         style: state.settings.translationStyle,
         local: chromeTranslate,
@@ -684,20 +770,19 @@
       }
     }
 
-    async function edgeSpeak(text, lead = 0) {
+    async function edgeSpeak(text, lead = 0, budgetMs = 15000) {
       text = root.TingyiDubbing.speechText(text, state.settings.targetLang);
       const response = await Promise.race([
         chrome.runtime.sendMessage({ type: "tts", text, voice: state.settings.voice }),
-        wait(Math.min(15000, 7000 + Math.max(0, lead) * 1000)).then(() => null),
+        wait(Math.min(budgetMs, 7000 + Math.max(0, lead) * 1000)).then(() => null),
       ]);
       if (!response?.ok || !response.audio) throw new Error(response?.error || "语音暂不可用");
       return response.audio;
     }
 
-    function speakSystem(text, segment, video) {
+    function speakSystem(text, segment, video, index = -1) {
       const spoken = root.TingyiDubbing.speechText(String(text || "").trim(), state.settings.targetLang);
       if (!spoken || !video || video.paused || !state.settings.enabled || !state.settings.dubbed) return;
-      const index = segment ? state.segments.indexOf(segment) : -1;
       const estimate = Math.max(0.4, spoken.length / (/[一-龯]/.test(spoken) ? 4.8 : 13));
       const rate = segment ? root.TingyiSegment.speechRate(segment, state.segments[index + 1], video.currentTime, estimate, video.playbackRate, video.duration) : 1;
       const lang = root.TingyiLang.asrCode(state.settings.targetLang) || state.settings.targetLang;
@@ -752,7 +837,8 @@
 
     function playCaption(prepared, segment, video, index) {
       const { buffer, encoded, end } = prepared;
-      const duration = Math.min(buffer.duration, end + 0.18);
+      const offset = root.TingyiSegment.speechStart(buffer);
+      const duration = Math.min(buffer.duration, end + 0.18) - offset;
       const rate = root.TingyiSegment.speechRate(segment, state.segments[index + 1],
         video.currentTime, duration, video.playbackRate, video.duration);
       const finish = () => {
@@ -763,6 +849,7 @@
       // A late network response isn't a seek into the sentence. Start at
       // the first syllable. Media playback keeps the voice pitch when sped up.
       const audio = new Audio(encoded);
+      if (offset > 0) audio.currentTime = offset;
       audio.preservesPitch = true;
       audio.volume = state.settings.dubbed / 100;
       audio.playbackRate = rate;
@@ -797,24 +884,101 @@
         };
         state.source = source;
         beginDuck(video);
-        source.start(0, 0, end);
+        source.start(0, offset, end - offset);
         playingStatus(segment);
       });
     }
 
-    async function prepare(index, gen, entry) {
-      const segment = state.segments[index];
-      const result = await translateWindow(index);
-      if (!result || gen !== state.gen || state.cache.get(index) !== entry) return null;
-      segment.translated = result.text;
-      segment.provider = result.provider;
-      segment.error = result.error;
-      if (!result.text) return { error: result.error || "翻译失败，已保留原声" };
-      if (!state.settings.dubbed) return { muted: true };
-      if (state.settings.voice.startsWith("system:")) return { system: true };
+    function discardEntry(entry) {
+      if (!entry) return;
+      for (let i = entry.from; i <= entry.to; i++) {
+        if (state.cache.get(i) === entry) state.cache.delete(i);
+      }
+    }
+
+    function enterAt(video) {
+      state.finished = -1;
+      const index = root.TingyiSegment.indexAt(state.segments, video.currentTime);
+      if (index < 0) return;
+      const row = state.segments[index];
+      const elapsed = video.currentTime - row.start;
+      const remaining = row.end - video.currentTime;
+      // Do this only on explicit seeks and activation. A late network
+      // response or a normal hand-off should never discard an entire line.
+      const tail = elapsed > 0.75 && remaining < Math.max(0.6, (row.end - row.start) * 0.3)
+        && state.segments[index + 1]?.start - row.end < 1.25;
+      const entry = state.cache.get(index);
+      if (entry && (entry.from < index || (tail && entry.to > index))) discardEntry(entry);
+      if (!tail) return;
+      state.finished = index;
+      // Retain the translation on screen. Let the remaining original audio
+      // play until the next cue, without requesting a voice for this tail.
+      const gen = state.gen;
+      translateWindow(index).then((result) => {
+        if (gen === state.gen && result && !row.correction) {
+          row.translated = result.text;
+          row.provider = result.provider;
+          row.error = result.error;
+        }
+      }).catch(() => {});
+    }
+
+    async function prepareVoice(segment, gen, entry) {
+      const video = state.bound;
+      const lead = () => (segment.start - (video?.currentTime || 0)) / (video?.playbackRate || 1);
       try {
-        const lead = (segment.start - (state.bound?.currentTime || 0)) / (state.bound?.playbackRate || 1);
-        const audio = await edgeSpeak(result.text, lead);
+        return await edgeSpeak(entry.spoken, lead());
+      } catch (error) {
+        // A connection may drop while preparing a later line, even though
+        // the next request succeeds. Retry only once, with ample lead time.
+        // Never delay opening playback, retry a rate limit, or add a second
+        // request for an expired sentence after navigation or a seek.
+        const current = () => video && video === state.bound && gen === state.gen
+          && state.cache.get(entry.from) === entry && !video.seeking && !video.ended
+          && state.finished < entry.from && state.settings.dubbed;
+        if (!current() || lead() < 4 || state.startup?.index === entry.from
+          || performance.now() < state.nextVoiceRetry || state.settings.voice.startsWith("kokoro:")
+          || !/^(?:连不上语音服务|语音连接被关掉了|1006)$/.test(error?.message)) throw error;
+        state.nextVoiceRetry = performance.now() + 12000;
+        entry.systemAt = segment.start;
+        await wait(350);
+        if (!current() || lead() < 3) throw error;
+        return edgeSpeak(entry.spoken, lead(), Math.min(4500, lead() * 1000 - 200));
+      }
+    }
+
+    async function prepare(index, gen, entry) {
+      const group = state.segments.slice(index, entry.to + 1);
+      const results = await Promise.all(group.map((_, offset) => translateWindow(index + offset)));
+      if (gen !== state.gen || state.cache.get(index) !== entry || results.some((item) => !item)) return null;
+      if (group.length > 1 && results.some((item) => !item.text)) {
+        // A missing translation should only silence its own slot.
+        for (let i = index + 1; i <= entry.to; i++) state.cache.delete(i);
+        entry.to = index;
+        group.length = 1;
+      }
+      for (const [i, segment] of group.entries()) {
+        const result = results[i];
+        segment.translated = result.text;
+        segment.provider = result.provider;
+        segment.error = result.error;
+      }
+      const segment = group[0];
+      if (!segment.translated) return { error: segment.error || "翻译失败，已保留原声" };
+      if (!state.settings.dubbed) return { muted: true };
+      entry.spoken = root.TingyiDubbing.joinSpeech(group, state.settings.targetLang);
+      if (state.settings.voice.startsWith("system:")) return { system: true };
+      // A connection may remain open for 15s. If a prefetched request
+      // already had several seconds of lead time, don't let that timeout
+      // consume the whole line. A completed clip always takes priority.
+      const video = state.bound;
+      if (video && !state.settings.voice.startsWith("kokoro:")
+        && segment.start - video.currentTime >= 3 * video.playbackRate) {
+        const slot = group.at(-1).end - segment.start;
+        entry.systemAt = segment.start + Math.min(0.35 * video.playbackRate, slot * 0.18);
+      }
+      try {
+        const audio = await prepareVoice(segment, gen, entry);
         if (gen !== state.gen || state.cache.get(index) !== entry) return null;
         ensureContext();
         const buffer = await decodeAudio(audio);
@@ -828,8 +992,14 @@
     function prefetch(index, gen) {
       const cached = state.cache.get(index);
       if (index < 0 || index >= state.segments.length || (cached && (!cached.retryAt || cached.retryAt > Date.now()))) return;
-      const entry = { ready: null, retryAt: 0 };
-      state.cache.set(index, entry);
+      discardEntry(cached);
+      const end = state.settings.dubbed && state.settings.translationStyle === "natural"
+        ? root.TingyiSegment.narrationEnd(state.segments, index) : index;
+      const entry = { from: index, to: index, ready: null, retryAt: 0 };
+      for (let i = index; i <= end && !state.cache.has(i); i++) {
+        state.cache.set(i, entry);
+        entry.to = i;
+      }
       prepare(index, gen, entry).then((prepared) => {
         if (gen !== state.gen || !prepared) return;
         entry.ready = prepared;
@@ -841,22 +1011,31 @@
     }
 
     function warmWindow(index) {
+      // Shorts can seek straight from the final frame to the opening line.
+      // Keep a bounded head of already prepared speech for that replay. A
+      // different video, edit or voice still invalidates the entire cache.
+      const loop = state.bound?.loop || adapter.looping?.();
       for (const key of state.cache.keys()) {
-        if (key < index - 6 || key > index + 8) state.cache.delete(key);
+        const entry = state.cache.get(key);
+        if (loop && entry.from < 2 && entry.ready && !entry.retryAt) continue;
+        if (entry.to < index - 6 || entry.from > index + 8) discardEntry(entry);
       }
-      // Translate up to four rows together but avoid opening four speech
-      // connections on startup. Give the current and next row priority.
-      let busy = 0;
-      for (let i = index; i < index + 4 && i < state.segments.length; i++) {
+      // Cover the next utterance even if one rapid group spans four or
+      // more rows. Never open more than two new speech requests per pass.
+      let busy = 0, groups = 0;
+      for (let i = index; (i < index + 4 || groups < 2) && i < state.segments.length;) {
         if (i > index + 1 && state.segments[i].start - state.bound.currentTime > 18) break;
         prefetch(i, state.gen);
-        if (!state.cache.get(i)?.ready && ++busy === 2) break;
+        const entry = state.cache.get(i);
+        if (!entry.ready && ++busy === 2) break;
+        i = entry.to + 1;
+        groups++;
       }
     }
 
     // Only the very first sentence may briefly hold a playing recording.
     // Never rewind, restart a user-paused video, or block later sentences.
-    function endStartup(resume) {
+    function endStartup(resume, expired = false) {
       const held = state.startup;
       if (!held) return;
       state.startup = null;
@@ -865,9 +1044,35 @@
       if (!resume || video !== state.bound || video !== adapter.video?.() || !video.paused
         || video.ended || video.seeking || adapter.isAd?.(video) || adapter.videoKey?.() !== held.key
         || Math.abs(video.currentTime - held.time) > 0.2) return;
+      // A cold voice request can outlive the entire first line. After the
+      // startup budget expires, allow a short grace period on the video
+      // clock, then use the existing system fallback before the next cue.
+      // Pausing, buffering and an intro before the first line cost no time.
+      const first = expired && state.cache.get(held.index);
+      if (first?.spoken && !first.ready && !state.settings.voice.startsWith("kokoro:")) {
+        const at = Math.max(video.currentTime, state.segments[first.from].start);
+        const remaining = state.segments[first.to].end - at;
+        first.systemAt = at + Math.min(0.7 * video.playbackRate, 0.25 * remaining);
+      }
       video.play().catch(() => {
         if (state.settings.enabled && state.bound === video) setStatus("点击播放器继续", "info");
       });
+    }
+
+    function holdStartup(index, video) {
+      if (video.paused || video.seeking || video.ended || state.buffering || !state.settings.dubbed
+        || !Number.isFinite(video.duration) || video.duration <= 0 || video.readyState < 2
+        || adapter.isAd?.(video)) return false;
+      const time = video.currentTime;
+      video.pause();
+      if (!video.paused) return false;
+      state.startup = {
+        video, time, index, key: state.videoKey,
+        restarts: 0, guardUntil: adapter.id === "youtube" && index === -1 ? performance.now() + 1800 : 0,
+        timer: setTimeout(() => endStartup(true, true), STARTUP_LIMIT_MS),
+      };
+      setStatus("正在准备首句 · 播放可跳过");
+      return true;
     }
 
     function waitForFirst(index, video) {
@@ -877,22 +1082,23 @@
         else setStatus(state.segments[index].translated ? "首句合成中 · 播放可跳过" : "首句翻译中 · 播放可跳过");
         return true;
       }
-      if (!state.firstSentence) return false;
+      // An activation on a paused recording arms this check for the first
+      // real play. It must neither consume the wait nor resume by itself.
+      if (!state.firstSentence || video.paused || video.seeking || state.buffering) return false;
       state.firstSentence = false;
-      if (ready || video.paused || video.seeking || state.buffering || !state.settings.dubbed
-        || !Number.isFinite(video.duration) || video.duration <= 0 || video.readyState < 2) return false;
-      const time = video.currentTime;
-      video.pause();
-      if (!video.paused) return false;
-      state.startup = { video, time, index, key: state.videoKey, timer: setTimeout(() => endStartup(true), 4200) };
-      setStatus("正在准备首句 · 播放可跳过");
-      return true;
+      return !ready && holdStartup(index, video);
     }
 
     function startSegment(index, video) {
-      if (state.source || state.clip || state.systemSpeaking || state.finished === index || state.buffering) return;
-      const segment = state.segments[index];
-      const prepared = state.cache.get(index)?.ready;
+      if (state.source || state.clip || state.systemSpeaking || state.finished >= index || state.buffering) return;
+      const entry = state.cache.get(index);
+      const segment = state.segments[entry?.to ?? index];
+      const prepared = entry?.ready;
+      if (!prepared && entry?.systemAt != null && video.currentTime >= entry.systemAt) {
+        delete entry.systemAt;
+        speakSystem(entry.spoken, segment, video, entry.to);
+        return;
+      }
       if (!prepared || prepared.error || prepared.muted) {
         unduck();
         if (prepared?.error) setStatus(prepared.error, "error");
@@ -906,9 +1112,9 @@
           setStatus("点击播放器以启用声音", "info");
           return;
         }
-        playCaption(prepared, segment, video, index);
+        playCaption(prepared, segment, video, entry.to);
       } else {
-        speakSystem(segment.translated, segment, video);
+        speakSystem(entry.spoken, segment, video, entry.to);
       }
     }
 
@@ -1064,14 +1270,17 @@
       }
       if (!state.segments.length) return;
       const index = root.TingyiSegment.indexAt(state.segments, video.currentTime);
-      const next = index < 0 ? root.TingyiSegment.nextIndex(state.segments, video.currentTime) : index;
+      const next = index < 0 ? root.TingyiSegment.nextIndex(state.segments, video.currentTime)
+        : Math.max(index, state.finished + 1);
       if (next < state.segments.length && state.segments[next].start - video.currentTime < 18) warmWindow(next);
       if (index < 0) {
+        if (state.startup && next < state.segments.length) waitForFirst(next, video);
         if (!state.source && !state.clip && !state.systemSpeaking) unduck();
         hideSub();
         return;
       }
-      showSub(state.segments[index]);
+      showSub(state.segments[index], "", index);
+      if (state.finished >= index) return;
       if (waitForFirst(index, video)) return;
       if (!video.paused) startSegment(index, video);
       else if (state.segments[index].translated) setStatus("配音已就绪 · 播放后继续", "info");
@@ -1119,6 +1328,10 @@
       const gen = state.gen;
       const video = adapter.video?.();
       setStatus("正在读字幕…", "info");
+      // When enabled right at the start, caption discovery itself can use
+      // up the whole opening line. Share one deadline with translation/TTS.
+      if (video) bind(video);
+      const heldEarly = video && video.currentTime < 1.5 && holdStartup(-1, video);
       let loaded = null;
       let captionError = "";
       try {
@@ -1140,7 +1353,17 @@
         state.sourceLang = loaded.sourceLang || "";
         state.skipTranslation = Boolean(loaded.skipTranslation);
         state.mode = "captions";
-        state.firstSentence = !video.paused;
+        enterAt(video);
+        state.firstSentence = !heldEarly && state.finished < 0;
+        if (state.startup?.index === -1) {
+          const current = root.TingyiSegment.indexAt(state.segments, video.currentTime);
+          const next = current >= 0 ? current : root.TingyiSegment.nextIndex(state.segments, video.currentTime);
+          // A one-second intro can still be shorter than a cold synthesis.
+          // For a long intro the voice can be prepared during playback.
+          const lead = (state.segments[next]?.start - video.currentTime) / (video.playbackRate || 1);
+          if (state.finished >= 0 || !Number.isFinite(lead) || lead * 1000 > STARTUP_LIMIT_MS) endStartup(true);
+          else state.startup.index = next;
+        }
         if (!state.segments.length) {
           setStatus("字幕是空的", "error");
           return;
@@ -1150,15 +1373,22 @@
         tick();
         return;
       }
-      state.mode = "asr";
+      endStartup(true);
       state.skipTranslation = false;
-      paintBadge();
       if (!root.TingyiASR.available) {
         setStatus(captionError
           ? `字幕读取失败：${captionError}。这个浏览器也没有语音识别`
           : "这个视频没有字幕，而且浏览器不能识别语音", "error");
         return;
       }
+      // A missing/temporarily rate-limited YouTube track is not permission
+      // to download an ASR model. Keep the native player fully usable.
+      if (adapter.id === "youtube") {
+        state.mode = "no-captions";
+        setStatus("未读到字幕，已保留原声", "info");
+        return;
+      }
+      state.mode = "asr";
       setStatus(captionError
         ? `字幕读取失败（${captionError}），改试语音识别`
         : "这个视频没有字幕，正在识别语音…", captionError ? "error" : "info");
@@ -1183,7 +1413,12 @@
             }
             continue;
           }
-          if (key === state.videoKey && (state.segments.length || state.mode === "asr")) continue;
+          if (key === state.videoKey && (state.segments.length || state.mode === "asr" || state.mode === "no-captions")) continue;
+          if (adapter.id === "youtube" && !adapter.video?.()) {
+            if (state.videoKey) resetMedia();
+            state.videoKey = "";
+            continue;
+          }
           if (adapter.isAd?.(adapter.video?.())) {
             if (state.videoKey) resetMedia();
             state.videoKey = "";
@@ -1585,6 +1820,9 @@
       placeOverlays();
     });
 
+    const allowPlay = () => { if (state.startup) state.startup.guardUntil = 0; };
+    window.addEventListener("pointerdown", allowPlay, { ...events, capture: true });
+    window.addEventListener("keydown", allowPlay, { ...events, capture: true });
     document.addEventListener("pointerdown", (event) => {
       if (panel.contains(event.target) || button.contains(event.target) || toolsButton.contains(event.target)
         || ui.sheet?.contains(event.target)) return;
@@ -1624,7 +1862,7 @@
     function onMessage(message, _sender, sendResponse) {
       if (message?.type === "ty-stop-frames" && window !== window.top) api.stop();
       if (message?.type === "system-tts-finished" && message.speechId === state.speechId && !state.webSpeech) {
-        state.finishSpeech?.(false);
+        state.finishSpeech?.(message.outcome === "error");
       }
       if (!["tingyi-enable", "tingyi-disable", "tingyi-status"].includes(message?.type)) return;
       const hasVideo = Boolean(adapter.video?.() && adapter.videoKey?.());

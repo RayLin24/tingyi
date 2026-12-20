@@ -2,12 +2,21 @@
   let latest = null;
   let captionRetryAt = 0;
 
+  function isShort() {
+    return location.pathname.startsWith("/shorts/");
+  }
+
   function playerEl() {
-    return document.querySelector("#movie_player, #shorts-player");
+    // The hidden watch player can precede the playing Short in DOM order.
+    // Query the current surface first, even before it has loaded metadata.
+    if (isShort()) return document.querySelector("ytd-reel-video-renderer[is-active] #shorts-player")
+      || document.querySelector("#shorts-player");
+    return document.querySelector("#movie_player");
   }
 
   function videoEl() {
-    return document.querySelector("#movie_player video.html5-main-video, #shorts-player video.html5-main-video, video.html5-main-video");
+    return playerEl()?.querySelector("video.html5-main-video")
+      || (!isShort() && document.querySelector("video.html5-main-video")) || null;
   }
 
   function currentVideoId() {
@@ -109,10 +118,7 @@
     const ranked = TingyiCaptions.rankTracks(tracks, targetLang, sourceLang);
     const chosen = ranked[0];
     if (!chosen) return null;
-    const spoken = sourceLang !== "auto" ? sourceLang
-      : ranked.find((track) => track.kind === "asr")?.languageCode
-        || ranked.find((track) => track.isDefault && !track.skipTranslation)?.languageCode
-        || (TingyiLang.family(targetLang) === "zh" ? "en" : "");
+    const spoken = TingyiCaptions.spokenLanguage(ranked, targetLang, sourceLang);
     const originalTrack = chosen.skipTranslation && !TingyiLang.sameLanguage(spoken, targetLang)
       ? ranked.find((track) => !track.skipTranslation && (!spoken || TingyiLang.sameLanguage(spoken, track.languageCode)))
       : null;
@@ -127,8 +133,10 @@
     }
     // Empty HTTP 200 responses are common. Try another useful track before
     // falling back to speech recognition, without requesting every language.
+    // Another audio language's ASR is a transcript of its dub. It must
+    // not silently replace missing original captions.
     const alternatives = ranked.slice(1).filter((track) => track.skipTranslation
-      || track === originalTrack || track.isDefault || track.kind === "asr"
+      || track === originalTrack || TingyiLang.sameLanguage(track.languageCode, spoken)
       || TingyiLang.sameLanguage(track.languageCode, chosen.languageCode));
     for (const track of alternatives.slice(0, 3)) {
       const cues = await fetchTrack(track);
@@ -178,8 +186,20 @@
     id: "youtube",
     video: videoEl,
     videoKey: currentVideoId,
+    looping: isShort,
+    title: () => (document.title || "").replace(/\s*[-–—]\s*YouTube\s*$/i, "").trim().slice(0, 180),
     controls() {
-      return document.querySelector("#movie_player .ytp-right-controls, #shorts-player .ytp-right-controls, .player-controls-bottom .ytp-right-controls");
+      if (isShort()) return null;
+      return document.querySelector("#movie_player .ytp-right-controls, .player-controls-bottom .ytp-right-controls");
+    },
+    reelInsets(video, box) {
+      if (!isShort()) return null;
+      const reel = video.closest("ytd-reel-video-renderer");
+      const meta = reel?.querySelector("yt-reel-metapanel-view-model, #metapanel")?.getBoundingClientRect();
+      const footer = meta?.height && meta.top > box.top ? box.bottom - meta.top + 12 : 132;
+      // Leave room for the site's play, mute, menu, creator and title.
+      return { top: box.width < 430 ? 72 : 22, right: box.width < 430 ? 12 : Math.round((box.width - 78) / 2),
+        bottom: Math.min(Math.max(footer, 80), box.height * 0.36) };
     },
     placeButton(host, button) {
       const gear = host.querySelector(".ytp-settings-button");
@@ -190,11 +210,12 @@
       }
       if (!host.contains(button)) host.append(button);
     },
-    mount() {
+    mount(video) {
+      if (isShort()) return video?.closest("ytd-reel-video-renderer") || playerEl() || document.body;
       return playerEl() || document.body;
     },
     isAd(video) {
-      return Boolean(video?.closest(".ad-showing") || document.querySelector("#movie_player.ad-showing"));
+      return Boolean(video?.closest(".ad-showing") || playerEl()?.classList.contains("ad-showing"));
     },
     async loadCues(video, settings) {
       const videoId = currentVideoId();

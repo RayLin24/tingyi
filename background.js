@@ -173,7 +173,7 @@ function speakSystemTts(message, sender) {
     }
     // getVoices and start are asynchronous. A seek/stop before either one
     // completes must not cause an old sentence to speak over the next one.
-    const speech = { owner: speechOwner(sender), started: false, finish };
+    const speech = { owner: speechOwner(sender), started: false, audible: false, finish };
     activeSpeech = speech;
     const timer = setTimeout(() => {
       const stop = activeSpeech === speech && speech.started;
@@ -190,15 +190,19 @@ function speakSystemTts(message, sender) {
     }
     function onEvent(event) {
       if (["start", "word", "sentence"].includes(event?.type)) {
+        speech.audible = true;
         finish({ ok: true, started: true });
         return;
       }
       if (!["end", "interrupted", "cancelled", "error"].includes(event?.type)) return;
       if (event.type === "error") finish({ ok: false, error: event.errorMessage || "系统语音失败" });
       else finish({ ok: true, ended: true });
-      if (sender.tab?.id != null && message.speechId != null && event.type !== "error") {
+      // A failure before start is handled by the request callback, which
+      // may switch to Web Speech. Once started, that promise was already
+      // resolved, so the player also needs an explicit failure notification.
+      if (sender.tab?.id != null && message.speechId != null && (event.type !== "error" || speech.audible)) {
         chrome.tabs.sendMessage(sender.tab.id, {
-          type: "system-tts-finished", speechId: message.speechId,
+          type: "system-tts-finished", speechId: message.speechId, outcome: event.type,
         }, { frameId: sender.frameId || 0 }).catch(() => {});
       }
     }

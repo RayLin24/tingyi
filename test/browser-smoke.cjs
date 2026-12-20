@@ -65,7 +65,7 @@ async function verifyPlayback(ctx, worker, errors) {
   await page.locator("[data-video]").setInputFiles({ name: "test.wav", mimeType: "audio/wav", buffer: silence(24) });
   await page.locator("[data-subs]").setInputFiles({
     name: "zh.srt", mimeType: "application/x-subrip",
-    buffer: Buffer.from("1\n00:00:00,000 --> 00:00:02,400\n先学习第一句。\n\n2\n00:00:02,400 --> 00:00:09,000\n再看下一句。\n"),
+    buffer: Buffer.from("1\n00:00:01,150 --> 00:00:02,400\n先学习第一句。\n\n2\n00:00:02,400 --> 00:00:09,000\n再看下一句。\n"),
   });
   await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
   await media.evaluate((v) => v.play());
@@ -104,6 +104,16 @@ async function verifyPlayback(ctx, worker, errors) {
   assert.ok(await media.evaluate((v) => v.paused && v.volume === 0.65));
   assert.equal(await page.evaluate(() => window.clips.length), 2);
   await page.keyboard.press("Shift+d");
+  await page.keyboard.press("Shift+d");
+  await page.waitForFunction(() => window.replies.length === 2);
+  await media.evaluate((v) => { v.play().catch(() => {}); });
+  await page.waitForFunction(() => document.querySelector("video").paused && document.querySelector(".ty-badge").textContent.includes("首句"));
+  await page.keyboard.press("Shift+d");
+  await page.waitForFunction(() => !document.querySelector("video").paused);
+  await page.evaluate(() => window.replies.splice(0).forEach((send) => send()));
+  assert.equal(await page.evaluate(() => window.clips.length), 2);
+  await media.evaluate((v) => { v.pause(); v.currentTime = 0; });
+  await page.waitForFunction(() => !document.querySelector("video").seeking);
   await media.evaluate((v) => v.play());
   await page.keyboard.press("Shift+d");
   await page.waitForFunction(() => window.replies.length === 2 && document.querySelector("video").paused);
@@ -164,7 +174,251 @@ async function verifyPlayback(ctx, worker, errors) {
   assert.deepEqual(last[0].slice(1), [false, 0.65]);
   assert.deepEqual(last.slice(1), [1.45, true]);
   await page.keyboard.press("Shift+d");
+  // Consecutive short cues share one utterance, but the subtitle clock
+  // and a seek into the middle must remain independent.
+  await page.evaluate((sample) => {
+    window.rapid = [];
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (message, ...args) => {
+      if (message?.type !== "tts") return send(message, ...args);
+      window.rapid.push(message.text);
+      return Promise.resolve({ ok: true, audio: sample });
+    };
+  }, silence(4).toString("base64"));
+  await page.locator("[data-video]").setInputFiles({ name: "rapid.wav", mimeType: "audio/wav", buffer: silence(8) });
+  await page.locator("[data-subs]").setInputFiles({
+    name: "rapid.srt", mimeType: "application/x-subrip",
+    buffer: Buffer.from(["抬头。", "看左边。", "再转身。", "停下。"].map((line, i) =>
+      (i + 1) + "\n00:00:0" + i + ",000 --> 00:00:0" + (i + 1) + ",000\n" + line + "\n").join("\n")),
+  });
+  await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await page.keyboard.press("Shift+d");
+  await page.waitForFunction(() => window.rapid.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.rapid), ["抬头，看左边，再转身，停下。"]);
+  await media.evaluate((v) => v.play());
+  await page.locator(".ty-sub-main").filter({ hasText: "看左边" }).waitFor();
+  assert.ok(await page.evaluate(() => window.clips.length === 4 && !window.clips[3].paused));
+  await media.evaluate((v) => { v.pause(); v.currentTime = 2.1; });
+  await page.locator(".ty-sub-main").filter({ hasText: "再转身" }).waitFor();
+  await page.waitForFunction(() => window.rapid.length === 2 && window.clips[3].paused);
+  assert.equal(await page.evaluate(() => window.rapid[1]), "再转身，停下。");
+  await media.evaluate((v) => v.play());
+  await page.waitForFunction(() => window.clips[4]?.currentTime > 0.15);
+  await page.keyboard.press("Shift+d");
+  await page.waitForFunction(() => window.clips[4].paused && document.querySelector("video").volume === 0.65);
+  // Entering just before the end of a sentence shouldn't replay that
+  // sentence and push the next utterance back by several seconds.
+  await media.evaluate((v) => { v.pause(); v.currentTime = 3.7; });
+  await page.locator("[data-subs]").setInputFiles({
+    name: "tail.srt", mimeType: "application/x-subrip",
+    buffer: Buffer.from("1\n00:00:00,000 --> 00:00:04,000\n这一句快说完了。\n\n2\n00:00:04,000 --> 00:00:07,000\n从这里开始配音。\n"),
+  });
+  await media.evaluate((v) => { v.currentTime = 3.7; });
+  await page.waitForFunction(() => !document.querySelector("video").seeking);
+  await page.keyboard.press("Shift+d");
+  await page.locator(".ty-sub-main").filter({ hasText: "快说完" }).waitFor();
+  await page.waitForFunction(() => window.rapid.length >= 3);
+  assert.deepEqual(await page.evaluate(() => window.rapid.slice(2)), ["从这里开始配音。"]);
+  await media.evaluate((v) => v.play());
+  await page.waitForFunction(() => window.clips[5]?.currentTime > 0.1);
+  await page.keyboard.press("Shift+d");
+  // Jump past the rolling cache and let the media wrap. The first line
+  // must play on both laps with a single synthesis request.
+  await page.locator("[data-video]").setInputFiles({ name: "loop.wav", mimeType: "audio/wav", buffer: silence(20) });
+  await page.locator("[data-subs]").setInputFiles({
+    name: "loop.srt", mimeType: "application/x-subrip",
+    buffer: Buffer.from(Array.from({ length: 10 }, (_, i) => {
+      const at = (s) => "00:00:" + String(s).padStart(2, "0") + ",000";
+      return (i + 1) + "\n" + at(i * 2) + " --> " + at(i * 2 + 2) + "\n片段" + "甲乙丙丁戊己庚辛壬癸"[i] + "。\n";
+    }).join("\n")),
+  });
+  await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await media.evaluate((v) => { v.loop = true; v.currentTime = 0; });
+  await page.keyboard.press("Shift+d");
+  await page.locator(".ty-sub-main").filter({ hasText: "片段甲" }).waitFor();
+  await media.evaluate((v) => v.play());
+  await page.waitForFunction(() => window.clips.at(-1).currentTime > .1 && !window.clips.at(-1).paused);
+  await media.evaluate((v) => { v.currentTime = 19.15; });
+  await page.locator(".ty-sub-main").filter({ hasText: "片段癸" }).waitFor();
+  await page.locator(".ty-sub-main").filter({ hasText: "片段甲" }).waitFor();
+  await page.waitForFunction(() => document.querySelector("video").currentTime < 1 && !window.clips.at(-1).paused);
+  assert.equal(await page.evaluate(() => window.rapid.filter((t) => t.includes("片段甲")).length), 1);
+  await page.keyboard.press("Shift+d");
+  // The remote voice stalls during startup. The system request should
+  // arrive near the first cue, not at the end of its slot. Let the late
+  // online result arrive and confirm it won't speak the line twice.
+  await media.evaluate((v) => { v.pause(); v.loop = false; v.currentTime = 0; });
+  await page.evaluate((audio) => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.slowFirst = [];
+    window.futureCalls = { limited: 0, disconnected: 0 };
+    chrome.runtime.sendMessage = (message, ...args) => {
+      if (message?.type === "tts") {
+        if (message.text.includes("第一段")) return new Promise((resolve) => {
+          window.finishFirst = () => resolve({ ok: true, audio });
+        });
+        if (message.text.includes("第三段")) {
+          window.futureCalls.limited++;
+          return Promise.resolve({ ok: false, error: "429 Too Many Requests" });
+        }
+        if (message.text.includes("第四段") && ++window.futureCalls.disconnected === 1) {
+          return Promise.resolve({ ok: false, error: "连不上语音服务" });
+        }
+        if (message.text.includes("第五段")) return new Promise((resolve) => {
+          window.finishFuture = () => resolve({ ok: true, audio });
+        });
+        return Promise.resolve({ ok: true, audio });
+      }
+      if (message?.type === "system-tts-speak") {
+        window.slowFirst.push({ text: message.text, at: document.querySelector("video").currentTime });
+        setTimeout(() => args[0]({ ok: true, ended: true }), 90);
+        return;
+      }
+      return send(message, ...args);
+    };
+  }, silence(1.2).toString("base64"));
+  await page.locator("[data-subs]").setInputFiles({
+    name: "cold.srt", mimeType: "application/x-subrip",
+    buffer: Buffer.from("1\n00:00:00,000 --> 00:00:03,000\n这是第一段。\n\n2\n00:00:03,000 --> 00:00:06,000\n这是第二段。\n"
+      + "\n3\n00:00:06,000 --> 00:00:09,000\n这是第三段。\n\n4\n00:00:09,000 --> 00:00:12,000\n这是第四段。\n"
+      + "\n5\n00:00:12,000 --> 00:00:15,000\n这是第五段。\n"),
+  });
+  await page.waitForFunction(() => !document.querySelector("video").seeking);
+  const initial = await page.evaluate(() => window.clips.length);
+  await media.evaluate((v) => v.play());
+  await page.keyboard.press("Shift+d");
+  await page.waitForFunction(() => window.slowFirst.length === 1, null, { timeout: 9500 });
+  const first = await page.evaluate(() => { window.finishFirst(); return window.slowFirst[0]; });
+  assert.equal(first.text, "这是第一段。");
+  assert.ok(first.at > 0 && first.at < 1.4, JSON.stringify(first));
+  await page.waitForFunction((n) => window.clips.length > n && document.querySelector("video").currentTime > 3.1, initial);
+  assert.equal(await page.evaluate(() => window.clips.length), initial + 1);
+  assert.equal(await page.evaluate(() => window.slowFirst.length), 1);
+  assert.deepEqual(await page.evaluate(() => window.futureCalls), { limited: 1, disconnected: 2 });
+  await media.evaluate((v) => { v.currentTime = 9.1; });
+  await page.waitForFunction((n) => window.clips.length === n + 2 && !window.clips.at(-1).paused, initial);
+  assert.equal(await page.evaluate(() => window.slowFirst.length), 1);
+  await page.waitForFunction(() => window.slowFirst.length === 2);
+  const later = await page.evaluate(() => { window.finishFuture(); return window.slowFirst[1]; });
+  assert.equal(later.text, "这是第五段。");
+  assert.ok(later.at >= 12 && later.at < 12.9, JSON.stringify(later));
+  await page.waitForFunction(() => document.querySelector("video").currentTime > 13.2);
+  assert.equal(await page.evaluate(() => window.clips.length), initial + 2);
+  await page.keyboard.press("Shift+d");
   console.log("Playback timing, startup, pause, recovery, overrun, seek and final voice OK", info);
+}
+
+async function verifyShorts(ctx, worker, errors) {
+  await worker.evaluate(() => chrome.storage.local.set({ tingyi: {
+    dubbed: 0, targetLang: "zh-CN", subtitleMode: "bilingual",
+  } }));
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(6500);
+  await page.route("**/shorts/*", (route) => route.fulfill({ contentType: "text/html", body: `
+    <style>
+      body { margin:0 }
+      ytd-reel-video-renderer { position:relative; display:block; width:468px; height:810px; margin:auto }
+      #shorts-player, video { width:100%; height:100%; background:#191b1b }
+      yt-reel-metapanel-view-model { position:absolute; bottom:16px; height:122px; width:100%; display:block }
+    </style>
+    <div id="movie_player" hidden><video class="html5-main-video"></video><div class="ytp-right-controls"></div></div>
+    <ytd-reel-video-renderer>
+      <div id="shorts-player"><video class="html5-main-video"></video></div>
+      <yt-reel-metapanel-view-model>Channel and video title</yt-reel-metapanel-view-model>
+    </ytd-reel-video-renderer>` }));
+  try {
+    await page.setViewportSize({ width: 1180, height: 860 });
+    await page.goto("https://www.youtube.com/shorts/test-reel");
+    await page.locator("#shorts-player video").evaluate(async (v) => {
+      v.src = URL.createObjectURL(await (await fetch("/tingyi.wav")).blob());
+      await v.play();
+    });
+    const button = page.locator("ytd-reel-video-renderer .ty-btn[aria-label=听译]");
+    await button.waitFor();
+    await page.keyboard.press("Shift+d");
+    await page.locator(".ty-sub-main").filter({ hasText: lines["zh-CN"][0] }).waitFor();
+    const layout = await page.evaluate(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const v = box("#shorts-player"), button = box(".ty-btn[aria-label=听译]");
+      return [
+        document.querySelector("#movie_player video").classList.contains("ty-hide-cues"),
+        document.querySelector("#shorts-player video").classList.contains("ty-hide-cues"),
+        button.left - v.left > 145 && v.right - button.right > 145,
+        box(".ty-sub").bottom < box("yt-reel-metapanel-view-model").top,
+      ];
+    });
+    assert.deepEqual(layout, [false, true, true, true]);
+    await button.hover();
+    const panel = page.locator(".ty-overlay");
+    await panel.waitFor();
+    assert.ok((await panel.boundingBox()).y > (await button.boundingBox()).y + 36);
+    await panel.locator("[data-close]").click();
+    await page.locator("ytd-reel-video-renderer").evaluate((el) => {
+      el.style.width = "270px";
+      el.style.height = "480px";
+      window.dispatchEvent(new Event("resize"));
+    });
+    await button.hover();
+    await panel.waitFor();
+    assert.ok((await button.boundingBox()).y >= 64);
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok((await panel.locator(".ty-captions .ty-label").boundingBox()).height < 24);
+    await page.keyboard.press("Shift+d");
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyStartupControls(ctx, worker, errors) {
+  await worker.evaluate(() => chrome.storage.local.set({ tingyi: { dubbed: 100, targetLang: "zh-CN" } }));
+  for (const action of ["autoplay", "keyboard", "pointer"]) {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(6000);
+    page.on("pageerror", (e) => errors.push(e.message));
+    let release;
+    const loading = new Promise((resolve) => { release = resolve; });
+    await page.route("**/youtubei/v1/player?*", async (route) => {
+      await loading;
+      await route.fallback();
+    });
+    try {
+      await page.goto("https://www.youtube.com/watch?v=hold-" + action);
+      await page.locator("button.ty-btn[data-on=false]").waitFor();
+      const v = page.locator("video");
+      await v.evaluate(async (video) => {
+        video.src = URL.createObjectURL(await (await fetch("/tingyi.wav")).blob());
+        await video.play();
+        window.pauses = 0;
+        video.addEventListener("pause", () => window.pauses++);
+        document.addEventListener("keydown", (e) => { if (e.key === "k") video.play().catch(() => {}); });
+        video.addEventListener("pointerdown", () => video.play().catch(() => {}));
+      });
+      await page.keyboard.press("Shift+d");
+      await page.waitForFunction(() => window.pauses === 1 && document.querySelector("video").paused);
+      if (action === "autoplay") {
+        await v.evaluate((video) => { video.play().catch(() => {}); });
+        await page.waitForFunction(() => window.pauses === 2 && document.querySelector("video").paused);
+        await v.evaluate((video) => { video.play().catch(() => {}); });
+        await page.waitForFunction(() => window.pauses === 3 && document.querySelector("video").paused);
+        // Do not trap the user or fight the player forever.
+        await v.evaluate((video) => { video.play().catch(() => {}); });
+      } else if (action === "keyboard") {
+        await page.keyboard.press("k");
+      } else {
+        await v.click({ position: { x: 160, y: 140 } });
+      }
+      await page.waitForFunction(() => !document.querySelector("video").paused);
+      await page.waitForTimeout(180);
+      assert.ok(await v.evaluate((video) => !video.paused), action);
+      assert.equal(await page.evaluate(() => window.pauses), action === "autoplay" ? 3 : 1);
+      await page.keyboard.press("Shift+d");
+      await page.locator("button.ty-btn[data-on=false]").waitFor();
+    } finally {
+      release();
+      await page.close();
+    }
+  }
 }
 
 async function run() {
@@ -288,9 +542,21 @@ async function run() {
     const panel = page.locator(".ty-overlay");
     await panel.waitFor();
     const box = await checkBox(panel);
-    assert.ok(box.height < 555);
+    assert.ok(box.height <= 330 && box.width <= 316);
+    assert.equal(await panel.locator("[data-dub]").getAttribute("aria-pressed"), "true");
+    assert.equal(await panel.locator("[data-sliders]").isVisible(), false);
     await capture(page.locator("#movie_player"), "player");
     await capture(panel, "panel");
+    await panel.locator("[data-adjust]").click();
+    await panel.locator("[data-sliders]").waitFor();
+    assert.equal(await panel.locator("[data-adjust]").getAttribute("aria-expanded"), "true");
+    const size = panel.locator("[data-size]");
+    const initial = Number(await size.inputValue());
+    await size.press("ArrowRight");
+    await page.waitForFunction((value) => document.querySelector(".ty-sub").style.fontSize === value + "px", initial + 1);
+    await size.press("ArrowLeft");
+    await panel.locator("[data-adjust]").click();
+    await panel.locator("[data-sliders]").waitFor({ state: "hidden" });
     await panel.locator("[data-voice]").click();
     assert.ok(await panel.locator(".ty-voice-item").count() >= 6);
     if (onlineVoice) {
@@ -350,6 +616,27 @@ async function run() {
     const state = await page.locator("video").evaluate((v) => ({ volume: v.volume, mode: v.textTracks[0].mode }));
     assert.equal(state.mode, "showing");
     assert.ok(Math.abs(state.volume - 0.72) < 0.001, JSON.stringify(state));
+    // Empty HTTP 200 captions must not auto-start a model download. Keep
+    // the video playing and allow a subsequent successful caption request.
+    await other.bringToFront();
+    await other.route("**/api/timedtext?*", (route) => route.fulfill({ status: 200, body: "" }));
+    await other.locator("video").evaluate(async (v) => {
+      v.src = URL.createObjectURL(await (await fetch("/tingyi.wav")).blob());
+      v.volume = 0.55;
+      await v.play();
+    });
+    await other.keyboard.press("Shift+d");
+    const missing = other.locator(".ty-no-captions");
+    await missing.filter({ hasText: "首次听写需下载" }).waitFor();
+    await capture(missing, "no-captions");
+    assert.ok(await other.locator("video").evaluate((v) => !v.paused && v.volume === .55));
+    assert.ok(!await other.locator(".ty-hide-native").count());
+    await other.unroute("**/api/timedtext?*");
+    await missing.getByText("重试字幕").click();
+    await other.locator(".ty-sub-main").waitFor();
+    await other.keyboard.press("Shift+d");
+    await verifyShorts(ctx, worker, errors);
+    await verifyStartupControls(ctx, worker, errors);
     await verifyPlayback(ctx, worker, errors);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ height, button, box, compact, audio: onlineVoice, state, errors }));

@@ -11,7 +11,9 @@
   }
 
   function publish() {
-    const player = document.querySelector("#movie_player, #shorts-player");
+    const player = location.pathname.startsWith("/shorts/")
+      ? document.querySelector("ytd-reel-video-renderer[is-active] #shorts-player") || document.querySelector("#shorts-player")
+      : document.querySelector("#movie_player");
     const response = player?.getPlayerResponse?.() || window.ytInitialPlayerResponse;
     const id = videoId();
     const renderer = response?.captions?.playerCaptionsTracklistRenderer;

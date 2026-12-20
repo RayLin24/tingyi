@@ -10,6 +10,7 @@
     check: '<path d="m5 12 4 4L19 6" stroke-width="2.3"/>',
     wave: '<path d="M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4" stroke-width="2"/>',
     mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/>',
+    adjust: '<path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
     speaker: '<path d="M3 9h4l5-4v14l-5-4H3zm13-.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/>',
     play: '<path d="m7 5 11 7-11 7z" fill="currentColor" stroke-width="1.4"/>',
     stop: '<rect x="5" y="5" width="14" height="14" rx="3" stroke="none" fill="currentColor"/>',
@@ -61,20 +62,24 @@
       '<header class="ty-head"><span class="ty-mark">' + icon("mark") + '</span><strong>听译</strong>',
       '<span class="ty-status" data-status-line role="status"><i data-dot></i><span data-status-text>准备中</span></span>',
       popup ? '<button type="button" class="ty-link" data-local>' + icon("folder") + '本地视频</button>'
-        : '<button type="button" class="ty-icon" data-close aria-label="关闭面板">' + icon("x") + '</button>',
+        : '<button type="button" class="ty-switch" data-dub aria-label="配音开关" aria-pressed="false"></button>' +
+          '<button type="button" class="ty-icon" data-close aria-label="关闭面板">' + icon("x") + '</button>',
       '</header>',
-      '<button type="button" class="ty-action" data-dub><span data-action-icon>' + icon("wave") + '</span><strong data-action-text>开始配音</strong><kbd>Shift + D</kbd></button>',
+      popup ? '<button type="button" class="ty-action" data-dub><span data-action-icon>' + icon("wave") + '</span><strong data-action-text>开始配音</strong><kbd>Shift + D</kbd></button>' : '',
       '<div class="ty-fine" data-fine role="status" hidden></div>',
       '<section class="ty-langs"><div><span>原视频语言</span>' + pick("source", "原视频语言") + '</div>' + icon("arrow") + '<div><span>配音语言</span>' + pick("target", "配音语言") + '</div></section>',
-      '<section class="ty-voice"><div class="ty-row"><span class="ty-label">配音音色</span>',
-      '<div class="ty-seg" role="group" aria-label="选择声音"><button type="button" data-gender="female">女声</button><button type="button" data-gender="male">男声</button></div></div>',
-      '<div class="ty-row ty-voice-row">' + pick("voice", "选择音色"),
+      '<section class="ty-voice">',
+      popup ? '<div class="ty-row"><span class="ty-label">配音音色</span>' +
+        '<div class="ty-seg" role="group" aria-label="选择声音"><button type="button" data-gender="female">女声</button><button type="button" data-gender="male">男声</button></div></div>' : '',
+      '<div class="ty-row ty-voice-row">' + (popup ? '' : '<span class="ty-label">' + icon("mic") + '音色</span>') + pick("voice", "选择音色"),
       '<button type="button" class="ty-audition" data-preview aria-label="试听音色">' + icon("play") + '试听</button></div></section>',
       '<section class="ty-mix">' + range("original", "原声", 0, 100, "speaker") + range("dubbed", "配音", 0, 100, "wave") + '</section>',
       '<section class="ty-captions"><div class="ty-row"><span class="ty-label">' + icon("subs") + '字幕</span>',
       '<div class="ty-seg" role="group" aria-label="字幕模式">',
       ...modes.map(([value, text]) => '<button type="button" data-mode="' + value + '">' + text + '</button>'),
-      '</div></div><div class="ty-sliders" data-sliders>' + range("size", "字号", 12, 40) + range("pos", "位置", 0, 40) + '</div></section>',
+      '</div>',
+      popup ? '' : '<button type="button" class="ty-icon ty-adjust" data-adjust aria-expanded="false" aria-label="字幕字号和位置" title="字幕字号和位置">' + icon("adjust") + '</button>',
+      '</div><div class="ty-sliders" data-sliders>' + range("size", "字号", 12, 40) + range("pos", "位置", 0, 40) + '</div></section>',
       '<footer class="ty-foot"><button type="button" data-style>' + icon("translate") + '<span></span>' + icon("down") + '</button>',
       '<button type="button" data-open="glossary">' + icon("terms") + '术语表' + icon("right") + '</button></footer>',
       '</div><div class="ty-pop" data-pop hidden></div><div class="ty-sheet" data-sheet hidden></div>',
@@ -86,6 +91,7 @@
     const statusNode = $("[data-status-line]");
     const audition = $("[data-preview]");
     const action = $("[data-dub]");
+    const adjust = $("[data-adjust]");
     const ranges = [
       ["original", "original", "%"], ["dubbed", "dubbed", "%"],
       ["size", "subtitleSize", " px"], ["pos", "subtitlePosition", "%"],
@@ -102,7 +108,9 @@
     function setStatus(text, kind = "info") {
       currentStatus = [text, kind];
       const status = $("[data-status-text]");
-      status.textContent = text || "已就绪";
+      const short = !popup && text && text.replace(/^配音已就绪 · 播放后继续$/, "就绪 · 等待播放")
+        .replace(/^正在配音 · /, "配音中 · ").replace(/^广告结束后开始配音$/, "等待广告结束");
+      status.textContent = short || text || "已就绪";
       status.title = text || "";
       statusNode.dataset.kind = kind;
     }
@@ -110,6 +118,10 @@
     function setAction(enabled, customText) {
       action.setAttribute("aria-pressed", String(enabled));
       action.classList.toggle("is-on", enabled);
+      if (!popup) {
+        action.title = (enabled ? "停止配音" : "开始配音") + " (Shift+D)";
+        return;
+      }
       $("[data-action-text]").textContent = customText || (enabled ? "停止配音" : "开始配音");
       $("[data-action-icon]").innerHTML = icon(enabled ? "stop" : "wave");
     }
@@ -139,7 +151,8 @@
         if (gender) node.disabled = !root.TingyiLang.byCode(settings.targetLang).voices.some((item) => item.gender === gender);
       });
       $("[data-style] span").textContent = settings.translationStyle === "literal" ? "原句翻译" : "自然配音";
-      $("[data-sliders]").hidden = settings.subtitleMode === "off";
+      if (adjust) adjust.disabled = settings.subtitleMode === "off";
+      $("[data-sliders]").hidden = settings.subtitleMode === "off" || (!popup && adjust.getAttribute("aria-expanded") !== "true");
       for (const [key, field, unit] of ranges) paint(key, settings[field], unit);
     }
 
@@ -639,6 +652,12 @@
     $("[data-style]").addEventListener("click", showStyle);
     $("[data-open]").addEventListener("click", openGlossary);
     $("[data-close]")?.addEventListener("click", options.onClose);
+    adjust?.addEventListener("click", () => {
+      const expanded = adjust.getAttribute("aria-expanded") !== "true";
+      adjust.setAttribute("aria-expanded", String(expanded));
+      $("[data-sliders]").hidden = !expanded;
+      options.onPlace?.();
+    });
     if (!popup) action.addEventListener("click", () => options.onToggle?.());
     audition.addEventListener("click", () => previewVoice());
     for (const host of [container, sheet]) {
