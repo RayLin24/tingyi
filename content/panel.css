@@ -492,6 +492,23 @@ video.ty-hide-cues::cue { opacity: 0; visibility: hidden; }
 .ty-badge::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: #ffbd38; }
 .ty-badge[data-kind="sync"]::before { background: #6be2ab; }
 .ty-badge[data-kind="error"]::before { background: #ff925c; }
+.ty-badge.ty-retryable {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ty-badge.ty-retryable button {
+  border: 0;
+  border-radius: 7px;
+  padding: 4px 8px;
+  background: #ffbd38;
+  color: #181917;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
 .ty-badge.ty-no-captions {
   z-index: 74;
   max-width: min(340px, calc(100% - 24px));

@@ -349,9 +349,7 @@
           buttons.append(btn);
         };
         action("重试字幕", () => {
-          resetMedia();
-          state.videoKey = "";
-          boot();
+          retryPlayback();
         });
         action("启用听写", () => {
           state.mode = "asr";
@@ -365,7 +363,45 @@
         }, 12000);
         return;
       }
-      state.statusTimer = setTimeout(() => { badge.hidden = true; }, state.statusKind === "error" ? 5500 : 2800);
+      if (state.statusKind === "error") {
+        badge.classList.add("ty-retryable");
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "重试";
+        retry.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.isTrusted || !state.settings.enabled) return;
+          retryPlayback();
+        });
+        badge.append(retry);
+        state.statusTimer = setTimeout(() => {
+          if (!badge.matches(":hover, :focus-within")) badge.hidden = true;
+        }, 12000);
+        return;
+      }
+      badge.classList.remove("ty-retryable");
+      state.statusTimer = setTimeout(() => { badge.hidden = true; }, 2800);
+    }
+
+    function retryPlayback() {
+      const video = state.bound;
+      if (!state.segments.length) {
+        resetMedia();
+        state.videoKey = "";
+        boot();
+        return;
+      }
+      const index = video ? root.TingyiSegment.indexAt(state.segments, video.currentTime) : 0;
+      const at = index < 0 ? 0 : index;
+      const entry = state.cache.get(at);
+      if (entry) {
+        entry.retryAt = 0;
+        discardEntry(entry);
+      }
+      setStatus("正在重试…", "info");
+      prefetch(at, state.gen);
+      tick();
     }
 
     function hideSub() {
