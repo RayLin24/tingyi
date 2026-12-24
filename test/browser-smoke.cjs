@@ -423,14 +423,22 @@ async function verifyStartupControls(ctx, worker, errors) {
 
 async function run() {
   const ctx = await chromium.launchPersistentContext("", {
-    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : { channel: "chromium" }),
-    headless: true, locale: "zh-CN", viewport: { width: 1150, height: 730 },
-    args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required", "--disable-extensions-except=" + ext, "--load-extension=" + ext],
+    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : {}),
+    headless: process.env.TY_HEADLESS === "1", locale: "zh-CN", viewport: { width: 1150, height: 730 },
+    bypassCSP: true,
+    ignoreDefaultArgs: ["--disable-extensions"],
+    args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required", "--disable-extensions-except=" + ext, "--load-extension=" + ext, "--no-sandbox"],
   });
   const errors = [];
   const trackHits = [];
   const capture = async (locator, file) => {
-    if (screenshots) await locator.screenshot({ path: path.join(screenshots, file + ".png"), animations: "disabled" });
+    if (!screenshots) return;
+    const dest = path.join(screenshots, file + ".png");
+    try {
+      await locator.screenshot({ path: dest, animations: "disabled", timeout: 4000 });
+    } catch (error) {
+      console.error("screenshot skipped", file, error.message.split("\n")[0]);
+    }
   };
   async function checkBox(locator) {
     const bounds = await locator.boundingBox();
@@ -438,7 +446,12 @@ async function run() {
     return bounds;
   }
   try {
-    const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 10000 });
+    let worker = ctx.serviceWorkers()[0];
+    for (let i = 0; !worker && i < 40; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      worker = ctx.serviceWorkers()[0];
+    }
+    if (!worker) worker = await ctx.waitForEvent("serviceworker", { timeout: 10000 });
     const popupUrl = worker.url().replace("background.js", "popup/popup.html");
     await worker.evaluate((dubbed) => chrome.storage.local.set({ tingyi: { dubbed } }), onlineVoice ? 100 : 0);
     await ctx.route("https://www.youtube.com/**", (route) => {

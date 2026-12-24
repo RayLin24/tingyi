@@ -1,0 +1,12 @@
+{
+  "name": "tingyi",
+  "version": "0.3.1",
+  "private": true,
+  "description": "听译：免费的 Chrome MV3 实时视频配音与双语字幕扩展",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/dubbing.test.mjs test/youtube.test.mjs test/segment.test.mjs test/token.test.mjs test/sprint.test.mjs && node test/parity.test.mjs",
+    "pack": "node scripts/pack-extension.mjs",
+    "smoke": "node test/browser-smoke.cjs"
+  }
+}
