@@ -1,9 +1,12 @@
+importScripts("lib/errors.js");
+
 let opening = null;
 
 const GENERIC_FILES = [
   "lib/catalog.js",
   "lib/languages.js",
   "lib/settings.js",
+  "lib/errors.js",
   "lib/segment.js",
   "lib/captions.js",
   "lib/subs.js",
@@ -297,17 +300,23 @@ async function translatePublic({ text, source, target }) {
   if (translations.has(key)) return translations.get(key);
   const run = (async () => {
     const query = new URLSearchParams({ client: "gtx", sl: source, tl: target, dt: "t" });
-    const response = await fetch("https://translate.googleapis.com/translate_a/single?" + query, {
-      method: "POST",
-      credentials: "omit",
-      body: new URLSearchParams({ q: text }),
-      signal: AbortSignal.timeout(6500),
-    });
+    let response;
+    try {
+      response = await fetch("https://translate.googleapis.com/translate_a/single?" + query, {
+        method: "POST",
+        credentials: "omit",
+        body: new URLSearchParams({ q: text }),
+        signal: AbortSignal.timeout(6500),
+      });
+    } catch (error) {
+      throw new Error(TingyiErrors.friendly(error, "网络连接失败，无法访问翻译服务"));
+    }
     if (response.status === 429) {
       const seconds = Math.max(60, Number(response.headers.get("Retry-After")) || 0);
       retryAfter = Date.now() + seconds * 1000;
       throw new Error("在线翻译限流，已保留原声");
     }
+    if (response.status >= 500) throw new Error("翻译服务暂时不可用，请稍后重试");
     if (!response.ok) throw new Error("在线翻译不可用，已保留原声");
     const payload = await response.json();
     const value = (payload[0] || []).map((part) => part[0]).join("");
@@ -322,7 +331,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "translate-public") {
     translatePublic(message)
       .then((text) => sendResponse({ ok: true, text }))
-      .catch((error) => sendResponse({ ok: false, error: error?.message || "在线翻译不可用" }));
+      .catch((error) => sendResponse({ ok: false, error: TingyiErrors.friendly(error, "无法访问翻译服务") }));
     return true;
   }
   if (message?.type === "asr-ping") {

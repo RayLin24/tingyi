@@ -543,7 +543,7 @@
       list.append(el("p", "ty-empty", "正在整理视频内容…"));
       let study;
       try { study = await options.loadStudy?.(); }
-      catch (error) { study = { reason: error.message || "暂时无法生成，请重试" }; }
+      catch (error) { study = { reason: root.TingyiErrors?.friendly(error, "暂时无法生成，请重试") || "暂时无法生成，请重试" }; }
       if (version !== sheetVersion) return;
       list.replaceChildren();
       if (!study?.ok) {

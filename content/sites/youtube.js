@@ -3,7 +3,11 @@
   let captionRetryAt = 0;
 
   function isShort() {
-    return location.pathname.startsWith("/shorts/");
+    return String(location.pathname || "").startsWith("/shorts/");
+  }
+
+  function isEmbed() {
+    return Boolean(globalThis.TingyiYoutubeUrl?.isEmbedPage(location.href, window !== window.top));
   }
 
   function playerEl() {
@@ -11,7 +15,8 @@
     // Query the current surface first, even before it has loaded metadata.
     if (isShort()) return document.querySelector("ytd-reel-video-renderer[is-active] #shorts-player")
       || document.querySelector("#shorts-player");
-    return document.querySelector("#movie_player");
+    return document.querySelector("#movie_player")
+      || document.querySelector(".html5-video-player");
   }
 
   function videoEl() {
@@ -20,9 +25,13 @@
   }
 
   function currentVideoId() {
-    const url = new URL(location.href);
-    if (url.pathname.startsWith("/shorts/")) return url.pathname.split("/").filter(Boolean)[1] || "";
-    return url.searchParams.get("v") || "";
+    const fromUrl = globalThis.TingyiYoutubeUrl?.videoIdFromHref(location.href) || "";
+    if (fromUrl) return fromUrl;
+    const marked = document.querySelector("#movie_player, #shorts-player, .html5-video-player")
+      ?.getAttribute?.("data-video-id")
+      || document.documentElement?.dataset?.tingyiVideoId
+      || "";
+    return /^[\w-]{4,}$/.test(marked) ? marked : "";
   }
 
   function injectHook() {
@@ -99,7 +108,7 @@
     if (!track?.baseUrl || Date.now() < captionRetryAt) return null;
     try {
       const url = new URL(TingyiCaptions.timedTextUrl(track.baseUrl));
-      if (url.protocol !== "https:" || !/(^|\.)youtube\.com$/.test(url.hostname)
+      if (url.protocol !== "https:" || !/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(url.hostname)
         || !/^\/(?:api\/)?timedtext\/?$/.test(url.pathname)) return null;
       const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(5000) });
       if (response.status === 429) captionRetryAt = Date.now() + Math.max(60, Number(response.headers.get("Retry-After")) || 0) * 1000;
@@ -189,8 +198,38 @@
     looping: isShort,
     title: () => (document.title || "").replace(/\s*[-–—]\s*YouTube\s*$/i, "").trim().slice(0, 180),
     controls() {
-      if (isShort()) return null;
+      if (isShort() || isEmbed()) return null;
       return document.querySelector("#movie_player .ytp-right-controls, .player-controls-bottom .ytp-right-controls");
+    },
+    missingKeyMessage() {
+      if (videoEl() || globalThis.TingyiYoutubeUrl?.looksLikeVideoPage(location.href)) {
+        return globalThis.TingyiYoutubeUrl?.missingVideoMessage(location.href)
+          || "无法识别这个页面的 YouTube 视频，请打开完整观看页后重试";
+      }
+      return "";
+    },
+    floatPosition(video, videoBox, rootBox) {
+      if (!isEmbed() || !videoBox) return null;
+      const player = playerEl() || document;
+      const nodes = [...player.querySelectorAll([
+        ".ytp-watermark",
+        ".ytp-youtube-button",
+        ".ytp-chrome-bottom",
+        ".ytp-chrome-controls",
+        "a.ytp-title-link",
+        "[aria-label*='Watch on YouTube']",
+        "[title*='Watch on YouTube']",
+        "[aria-label*='在 YouTube 上观看']",
+        ".ytp-watch-on-youtube-button",
+        "[data-tingyi-watch-on-youtube]",
+      ].join(","))];
+      const obstacles = nodes.map((node) => node.getBoundingClientRect()).filter((box) => box.width > 2 && box.height > 2);
+      const placed = globalThis.TingyiYoutubeUrl.embedFloatPosition(videoBox, { obstacles });
+      return {
+        x: placed.left - rootBox.left,
+        y: placed.top - rootBox.top,
+        toolsX: placed.toolsLeft - rootBox.left,
+      };
     },
     reelInsets(video, box) {
       if (!isShort()) return null;

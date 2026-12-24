@@ -175,10 +175,13 @@
     });
 
     function setStatus(text, kind = "info") {
-      if (state.lastStatus === text && state.statusKind === kind) return;
-      state.lastStatus = text;
+      const message = kind === "error"
+        ? (root.TingyiErrors?.friendly(text, "操作失败，请稍后重试") || text)
+        : text;
+      if (state.lastStatus === message && state.statusKind === kind) return;
+      state.lastStatus = message;
       state.statusKind = kind;
-      ui.setStatus(text, kind);
+      ui.setStatus(message, kind);
       paintBadge();
     }
 
@@ -223,10 +226,11 @@
         toolsButton.classList.add("ty-btn-float");
         if (button.parentElement !== rootEl) rootEl.append(button);
         if (toolsButton.parentElement !== rootEl) rootEl.append(toolsButton);
-        const x = videoBox.right - rootBox.left - (reel ? reel.right + 36 : 44);
-        const y = (reel ? videoBox.top + reel.top : videoBox.bottom - 44) - rootBox.top;
+        const placed = adapter.floatPosition?.(video, videoBox, rootBox);
+        const x = placed ? placed.x : videoBox.right - rootBox.left - (reel ? reel.right + 36 : 44);
+        const y = placed ? placed.y : (reel ? videoBox.top + reel.top : videoBox.bottom - 44) - rootBox.top;
         button.style.left = x + "px";
-        toolsButton.style.left = (x - 42) + "px";
+        toolsButton.style.left = (placed?.toolsX ?? (x - 42)) + "px";
         toolsButton.style.top = button.style.top = y + "px";
       }
       const floating = ui.sheet;
@@ -760,7 +764,7 @@
         target: root.TingyiLang.gtxCode(state.settings.targetLang),
         text,
       });
-      if (!response?.ok) throw new Error(response?.error || "在线翻译不可用，已保留原声");
+      if (!response?.ok) throw new Error(root.TingyiErrors?.friendly(response?.error, "无法访问翻译服务") || "无法访问翻译服务");
       return response.text;
     }
 
@@ -1385,7 +1389,7 @@
       try {
         loaded = video ? await adapter.loadCues(video, state.settings) : null;
       } catch (error) {
-        captionError = error?.message || "未知错误";
+        captionError = root.TingyiErrors?.friendly(error, "字幕读取失败") || "字幕读取失败";
       }
       if (gen !== state.gen || key !== adapter.videoKey?.()) return;
       if (loaded?.cues?.length) {
@@ -1458,6 +1462,10 @@
             if (!key) {
               resetMedia();
               state.videoKey = "";
+              if (state.settings?.enabled) {
+                const hint = adapter.missingKeyMessage?.();
+                if (hint) setStatus(hint, "error");
+              }
             }
             continue;
           }

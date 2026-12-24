@@ -7,6 +7,10 @@
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://m.youtube.com/*",
+    "https://youtube.com/*",
+    "https://youtu.be/*",
+    "https://www.youtube-nocookie.com/*",
+    "https://youtube-nocookie.com/*",
     "*://*.udemy.com/*",
     "*://*.coursera.org/*",
     "*://*.bilibili.com/*",
@@ -57,11 +61,20 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://youtube.com/*",
+        "*://youtu.be/*",
+        "*://www.youtube-nocookie.com/*",
+        "*://youtube-nocookie.com/*"
+      ],
       "js": [
         "lib/catalog.js",
         "lib/languages.js",
         "lib/settings.js",
+        "lib/errors.js",
+        "lib/youtube-url.js",
         "lib/segment.js",
         "lib/captions.js",
         "lib/subs.js",
@@ -74,6 +87,7 @@
         "content/sites/youtube.js"
       ],
       "css": ["content/panel.css"],
+      "all_frames": true,
       "run_at": "document_idle"
     },
     {
@@ -89,6 +103,7 @@
         "lib/catalog.js",
         "lib/languages.js",
         "lib/settings.js",
+        "lib/errors.js",
         "lib/segment.js",
         "lib/captions.js",
         "lib/subs.js",
@@ -108,7 +123,14 @@
   "web_accessible_resources": [
     {
       "resources": ["page/hook.js"],
-      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"]
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://youtube.com/*",
+        "*://youtu.be/*",
+        "*://www.youtube-nocookie.com/*",
+        "*://youtube-nocookie.com/*"
+      ]
     },
     {
       "resources": ["page/caption-hook.js"],
