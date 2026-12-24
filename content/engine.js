@@ -333,7 +333,7 @@
       badge.classList.toggle("ty-no-captions", state.mode === "no-captions");
       if (state.mode === "no-captions") {
         const note = document.createElement("div");
-        note.textContent = "首次听写需下载 Whisper 语音识别模型";
+        note.textContent = "首次听写需下载语音识别模型";
         const buttons = document.createElement("div");
         const action = (label, handler) => {
           const btn = document.createElement("button");
@@ -730,7 +730,7 @@
       const task = (async () => {
         const availability = await Translator.availability(pair);
         if (availability !== "available" && (!activate || availability === "unavailable")) return null;
-        if (availability !== "available") setStatus("正在准备本机翻译…", "info");
+        if (availability !== "available") setStatus("正在准备浏览器翻译…", "info");
         return Translator.create(pair);
       })().catch(() => null);
       translators.set(key, task);
@@ -880,7 +880,7 @@
     }
 
     function playingStatus(segment) {
-      const provider = { chrome: "本机翻译", google: "在线翻译", original: "视频字幕", glossary: "术语表", user: "已校对" };
+      const provider = { chrome: "浏览器翻译", google: "在线翻译", original: "视频字幕", glossary: "术语表", user: "已校对" };
       setStatus("正在配音 · " + (provider[segment.provider] || "字幕翻译"), "sync");
     }
 
@@ -1194,7 +1194,7 @@
         lang,
         onMode: () => {
           state.sourceLang = lang;
-          setStatus("正在用本机 Whisper 听写。首次要下载模型，会比画面慢一些", "info");
+          setStatus("正在识别视频里的语音。首次要下载模型，会比画面慢一些", "info");
         },
         onWaiting: (text) => setStatus(text, "info"),
         onPartial: (text) => {

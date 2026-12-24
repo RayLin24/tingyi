@@ -90,10 +90,10 @@ async function warmPair(tabId, status) {
   try {
     const available = await Translator.availability(pair);
     if (available !== "downloadable" && available !== "downloading") return;
-    ui.setStatus("准备本机翻译…");
+    ui.setStatus("准备浏览器翻译…");
     const model = await Translator.create({ ...pair, monitor(monitor) {
       monitor.addEventListener("downloadprogress", (event) => {
-        ui.setStatus("准备本机翻译 " + Math.round(event.loaded * 100) + "%");
+        ui.setStatus("准备浏览器翻译 " + Math.round(event.loaded * 100) + "%");
       });
     } });
     model.destroy?.();

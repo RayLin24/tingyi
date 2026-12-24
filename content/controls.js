@@ -309,7 +309,7 @@
       list.append(
         choice("自然配音", "英译简中时减少口头填充词，结合相邻字幕处理术语和常见习语。", settings.translationStyle === "natural", () => options.onChange?.({ translationStyle: "natural" })),
         choice("原句翻译", "按原句翻译，保留口语停顿和原词。仍会应用你的术语表。", settings.translationStyle === "literal", () => options.onChange?.({ translationStyle: "literal" })),
-        el("p", "ty-note", "优先使用视频自带的目标语言字幕。需要翻译时先用浏览器本机翻译，不可用时将字幕文本发送给 Google。在线音色会将配音文本发送给语音服务。"),
+        el("p", "ty-note", "优先使用视频自带的目标语言字幕。需要翻译时先用浏览器翻译，不可用时将字幕文本发送给在线翻译。在线音色会将配音文本发送给语音服务。"),
       );
       pop.append(list);
       list.querySelector('[aria-pressed="true"]')?.focus();
