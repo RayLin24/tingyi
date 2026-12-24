@@ -12,6 +12,30 @@ const ui = TingyiControls.mount(app, {
       hint("保存失败，请重新打开听译。");
     }
   },
+  onExport: async () => {
+    try {
+      const payload = TingyiSettings.exportPayload(await TingyiSettings.load());
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "tingyi-settings.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      hint("已导出设置和术语表。");
+    } catch {
+      hint("导出失败，请重新打开听译。");
+    }
+  },
+  onImport: async (file) => {
+    try {
+      const next = TingyiSettings.importPayload(await file.text());
+      update(await TingyiSettings.save(next));
+      hint("已导入设置和术语表。");
+    } catch (error) {
+      hint(error.message || "导入失败，请选择听译导出的设置文件。");
+    }
+  },
 });
 const dub = app.querySelector("[data-dub]");
 const fine = app.querySelector("[data-fine]");
@@ -156,4 +180,10 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => {
   if (!busy && tab.active && (info.url || info.status === "complete")) prepare();
 });
 dub.disabled = true;
-TingyiSettings.load().then(update).finally(prepare);
+Promise.all([
+  TingyiSettings.load(),
+  chrome.storage.local.get("tingyiVoiceHealth").catch(() => ({})),
+]).then(([loaded, stored]) => {
+  TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
+  update(loaded);
+}).finally(prepare);

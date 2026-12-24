@@ -9,6 +9,7 @@ await import("../lib/dubbing.js");
 
 const { collapseStutter, cleanChinese, createSession } = globalThis.TingyiDubbing;
 const { unsupportedVoiceError, markVoiceFailed, loadVoiceHealth, voiceFor, voiceLabel, findVoice } = globalThis.TingyiLang;
+const { exportPayload, importPayload, normalize } = globalThis.TingyiSettings;
 
 test("machine-translation stutters collapse while spoken reduplication stays", () => {
   assert.equal(collapseStutter("我们会会开始开始。"), "我们会开始。");
@@ -52,4 +53,22 @@ test("unsupported voices are marked and fall back to a working sibling", () => {
   assert.notEqual(next, "zh-CN-XiaoxiaoNeural");
   assert.match(voiceLabel(findVoice("zh-CN-XiaoxiaoNeural")), /暂不可用/);
   loadVoiceHealth({ failed: [] });
+});
+
+test("settings export round-trips glossary and ignores enabled", () => {
+  const payload = exportPayload({
+    sourceLang: "en-US",
+    targetLang: "zh-CN",
+    glossary: [{ source: "GPU", target: "显卡" }],
+    enabled: true,
+    dubbed: 80,
+  });
+  assert.equal(payload.app, "tingyi");
+  assert.equal(payload.settings.enabled, undefined);
+  const imported = importPayload(JSON.stringify(payload));
+  assert.equal(imported.enabled, false);
+  assert.equal(imported.dubbed, 80);
+  assert.deepEqual(imported.glossary, [{ source: "GPU", target: "显卡" }]);
+  assert.throws(() => importPayload({ app: "other" }), /听译设置文件/);
+  assert.equal(normalize({ dubbed: 80 }).dubbed, 80);
 });

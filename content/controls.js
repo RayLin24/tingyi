@@ -82,6 +82,7 @@
       '</div><div class="ty-sliders" data-sliders>' + range("size", "字号", 12, 40) + range("pos", "位置", 0, 40) + '</div></section>',
       '<footer class="ty-foot"><button type="button" data-style>' + icon("translate") + '<span></span>' + icon("down") + '</button>',
       '<button type="button" data-open="glossary">' + icon("terms") + '术语表' + icon("right") + '</button></footer>',
+      popup ? '<div class="ty-pref-io"><button type="button" data-export>导出设置</button><button type="button" data-import>导入设置</button><input data-import-file type="file" accept="application/json,.json" hidden></div>' : '',
       '</div><div class="ty-pop" data-pop hidden></div><div class="ty-sheet" data-sheet hidden></div>',
     ].join("");
     const $ = (selector) => container.querySelector(selector);
@@ -656,6 +657,13 @@
     }
     $("[data-style]").addEventListener("click", showStyle);
     $("[data-open]").addEventListener("click", openGlossary);
+    $("[data-export]")?.addEventListener("click", () => options.onExport?.());
+    $("[data-import]")?.addEventListener("click", () => $("[data-import-file]")?.click());
+    $("[data-import-file]")?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (file) options.onImport?.(file);
+    });
     $("[data-close]")?.addEventListener("click", options.onClose);
     adjust?.addEventListener("click", () => {
       const expanded = adjust.getAttribute("aria-expanded") !== "true";
