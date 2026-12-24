@@ -254,12 +254,17 @@
             voices.sort((a, b) => group(a) - group(b));
             if (voices.length) fragment.append(el("div", "ty-kicker", label(item.code)));
             for (const voice of voices) {
-              const gender = voice.system ? "系统" : voice.gender === "female" ? "女声" : "男声";
+              const unavailable = root.TingyiLang.voiceFailed?.(voice.id);
+              const gender = unavailable ? "暂不可用" : voice.system ? "系统" : voice.gender === "female" ? "女声" : "男声";
               const row = el("div", "ty-voice-item");
               const listen = button("", "ty-icon ty-listen", () => previewVoice(listen, voice.id, item.code), "play");
               listen.title = "试听" + voice.name;
               listen.setAttribute("aria-label", listen.title);
-              row.append(choice(voice.system ? voice.name : root.TingyiLang.voiceLabel(voice), gender, voice.id === settings.voice, () => selectVoice(voice, item.code)), listen);
+              if (unavailable) listen.disabled = true;
+              row.append(choice(voice.system ? voice.name : root.TingyiLang.voiceLabel(voice), gender, voice.id === settings.voice, () => {
+                if (unavailable) return;
+                selectVoice(voice, item.code);
+              }), listen);
               fragment.append(row);
             }
           }

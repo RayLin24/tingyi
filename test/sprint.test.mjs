@@ -8,6 +8,7 @@ await import("../lib/translate.js");
 await import("../lib/dubbing.js");
 
 const { collapseStutter, cleanChinese, createSession } = globalThis.TingyiDubbing;
+const { unsupportedVoiceError, markVoiceFailed, loadVoiceHealth, voiceFor, voiceLabel, findVoice } = globalThis.TingyiLang;
 
 test("machine-translation stutters collapse while spoken reduplication stays", () => {
   assert.equal(collapseStutter("我们会会开始开始。"), "我们会开始。");
@@ -40,4 +41,15 @@ test("later lines reuse a Latin name that already survived translation", async (
   assert.match(second.text, /Ada Lovelace/);
   assert.ok(seen.some((line) => /XQ\d+Z|\{\{\d+\}\}/.test(line) && /published|them/.test(line)));
   session.close();
+});
+
+test("unsupported voices are marked and fall back to a working sibling", () => {
+  loadVoiceHealth({ failed: [] });
+  assert.equal(unsupportedVoiceError("1007 Unsupported voice ja-JP-AoiNeural."), true);
+  assert.equal(unsupportedVoiceError("语音生成超时"), false);
+  markVoiceFailed("zh-CN-XiaoxiaoNeural");
+  const next = voiceFor({ targetLang: "zh-CN", gender: "female", voice: "zh-CN-XiaoxiaoNeural" });
+  assert.notEqual(next, "zh-CN-XiaoxiaoNeural");
+  assert.match(voiceLabel(findVoice("zh-CN-XiaoxiaoNeural")), /暂不可用/);
+  loadVoiceHealth({ failed: [] });
 });

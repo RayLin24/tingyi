@@ -138,6 +138,16 @@ async function askOffscreen(text, voice) {
   return { ok: false, error: lastError };
 }
 
+async function rememberVoiceFailure(voice, error) {
+  if (!voice || !/(?:^|\b)1007\b|Unsupported voice/i.test(String(error || ""))) return;
+  try {
+    const stored = await chrome.storage.local.get("tingyiVoiceHealth");
+    const failed = new Set(stored.tingyiVoiceHealth?.failed || []);
+    failed.add(voice);
+    await chrome.storage.local.set({ tingyiVoiceHealth: { failed: [...failed] } });
+  } catch { /* health is advisory; speech already failed over */ }
+}
+
 const pendingVoices = new Map();
 function synthesizeOnce(text, voice) {
   const key = JSON.stringify([voice, text]);
@@ -353,8 +363,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "tts") {
     synthesizeOnce(message.text, message.voice)
-      .then((result) => sendResponse(result))
-      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+      .then(async (result) => {
+        if (!result?.ok) await rememberVoiceFailure(message.voice, result?.error);
+        sendResponse(result);
+      })
+      .catch(async (error) => {
+        const text = error?.message || String(error);
+        await rememberVoiceFailure(message.voice, text);
+        sendResponse({ ok: false, error: text });
+      });
+    return true;
+  }
+  if (message?.type === "voice-health") {
+    chrome.storage.local.get("tingyiVoiceHealth")
+      .then((stored) => sendResponse({ ok: true, failed: stored.tingyiVoiceHealth?.failed || [] }))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), failed: [] }));
     return true;
   }
   if (message?.type === "ty-top-video" && sender.tab?.id != null) {
