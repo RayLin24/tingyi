@@ -161,7 +161,7 @@ async function run() {
     hint("请先播放视频。若已在播放，请刷新页面后重试。");
   } catch (error) {
     ui.setStatus("启动失败", "error");
-    hint(error.message || "请刷新视频页面后重试。");
+    hint(globalThis.TingyiErrors?.friendly(error, "请刷新视频页面后重试。") || "请刷新视频页面后重试。");
   } finally {
     busy = false;
     refreshAction();

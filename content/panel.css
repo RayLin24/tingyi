@@ -431,6 +431,10 @@ button.ty-btn-float {
   border-radius: 10px;
   background: #151614c9;
 }
+.html5-video-player.ytp-embed button.ty-btn-float,
+#movie_player.ytp-embed button.ty-btn-float {
+  z-index: 81;
+}
 ytd-reel-video-renderer button.ty-btn-float {
   border-radius: 50%;
   background: #10121196;

@@ -7,6 +7,7 @@ await import("../lib/catalog.js");
 await import("../lib/languages.js");
 await import("../lib/subs.js");
 await import("../lib/captions.js");
+await import("../lib/youtube-url.js");
 
 const script = readFileSync(new URL("../content/sites/youtube.js", import.meta.url), "utf8");
 const settings = { targetLang: "zh-CN", sourceLang: "auto" };
@@ -28,6 +29,7 @@ function harness(tracks, response, pageTracks = tracks, defaultCaptionTrackIndex
   let adapter;
   runInNewContext(script, {
     URL, window, location, setTimeout, clearTimeout, AbortSignal, TingyiCaptions, TingyiLang, TingyiSubs,
+    TingyiYoutubeUrl: globalThis.TingyiYoutubeUrl,
     TingyiEngine: { maybeStart(value) { adapter = value; } },
     fetch: async (url) => {
       const hit = new URL(url);
@@ -132,3 +134,12 @@ test("untrusted track hosts and unrelated automatic translations are ignored", a
   assert.equal(await app.load(), null);
   assert.deepEqual(app.hits, []);
 });
+
+test("embed URLs still resolve the video ID and load captions", async () => {
+  const app = harness([track("en")], (lang) => caption(lang));
+  app.location.href = "https://www.youtube.com/embed/sample?autoplay=1";
+  const result = await app.load();
+  assert.equal(result.cues[0].text, "en");
+  assert.deepEqual(app.hits, ["en"]);
+});
+
