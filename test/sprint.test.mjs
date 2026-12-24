@@ -7,7 +7,7 @@ await import("../lib/settings.js");
 await import("../lib/translate.js");
 await import("../lib/dubbing.js");
 
-const { collapseStutter, cleanChinese } = globalThis.TingyiDubbing;
+const { collapseStutter, cleanChinese, createSession } = globalThis.TingyiDubbing;
 
 test("machine-translation stutters collapse while spoken reduplication stays", () => {
   assert.equal(collapseStutter("我们会会开始开始。"), "我们会开始。");
@@ -15,4 +15,29 @@ test("machine-translation stutters collapse while spoken reduplication stays", (
   assert.equal(cleanChinese("请 看看 这个。"), "请看看这个。");
   assert.equal(collapseStutter("慢慢走，刚刚好。"), "慢慢走，刚刚好。");
   assert.equal(collapseStutter("谢谢大家。"), "谢谢大家。");
+});
+
+test("later lines reuse a Latin name that already survived translation", async () => {
+  const seen = [];
+  const session = createSession({
+    segments: [
+      { text: "Ada Lovelace wrote the notes.", start: 0, end: 2 },
+      { text: "Ada Lovelace then published them.", start: 2, end: 4 },
+    ],
+    source: "en-US",
+    target: "zh-CN",
+    local: async (input) => {
+      seen.push(input);
+      const tokens = input.match(/\{\{\d+\}\}|XQ\d+Z/g) || [];
+      if (input.includes("wrote")) return (tokens[0] || "Ada Lovelace") + " 写下了这些笔记。";
+      return (tokens[0] || "后来") + " 然后发表了它们。";
+    },
+    online: async () => { throw new Error("offline"); },
+  });
+  const first = await session.get(0);
+  const second = await session.get(1);
+  assert.match(first.text, /Ada Lovelace/);
+  assert.match(second.text, /Ada Lovelace/);
+  assert.ok(seen.some((line) => /XQ\d+Z|\{\{\d+\}\}/.test(line) && /published|them/.test(line)));
+  session.close();
 });
