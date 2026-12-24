@@ -333,7 +333,7 @@
       badge.classList.toggle("ty-no-captions", state.mode === "no-captions");
       if (state.mode === "no-captions") {
         const note = document.createElement("div");
-        note.textContent = "首次听写需下载 Whisper 语音识别模型";
+        note.textContent = "首次听写需下载语音识别模型";
         const buttons = document.createElement("div");
         const action = (label, handler) => {
           const btn = document.createElement("button");
@@ -349,9 +349,7 @@
           buttons.append(btn);
         };
         action("重试字幕", () => {
-          resetMedia();
-          state.videoKey = "";
-          boot();
+          retryPlayback();
         });
         action("启用听写", () => {
           state.mode = "asr";
@@ -365,7 +363,45 @@
         }, 12000);
         return;
       }
-      state.statusTimer = setTimeout(() => { badge.hidden = true; }, state.statusKind === "error" ? 5500 : 2800);
+      if (state.statusKind === "error") {
+        badge.classList.add("ty-retryable");
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "重试";
+        retry.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.isTrusted || !state.settings.enabled) return;
+          retryPlayback();
+        });
+        badge.append(retry);
+        state.statusTimer = setTimeout(() => {
+          if (!badge.matches(":hover, :focus-within")) badge.hidden = true;
+        }, 12000);
+        return;
+      }
+      badge.classList.remove("ty-retryable");
+      state.statusTimer = setTimeout(() => { badge.hidden = true; }, 2800);
+    }
+
+    function retryPlayback() {
+      const video = state.bound;
+      if (!state.segments.length) {
+        resetMedia();
+        state.videoKey = "";
+        boot();
+        return;
+      }
+      const index = video ? root.TingyiSegment.indexAt(state.segments, video.currentTime) : 0;
+      const at = index < 0 ? 0 : index;
+      const entry = state.cache.get(at);
+      if (entry) {
+        entry.retryAt = 0;
+        discardEntry(entry);
+      }
+      setStatus("正在重试…", "info");
+      prefetch(at, state.gen);
+      tick();
     }
 
     function hideSub() {
@@ -694,7 +730,7 @@
       const task = (async () => {
         const availability = await Translator.availability(pair);
         if (availability !== "available" && (!activate || availability === "unavailable")) return null;
-        if (availability !== "available") setStatus("正在准备本机翻译…", "info");
+        if (availability !== "available") setStatus("正在准备浏览器翻译…", "info");
         return Translator.create(pair);
       })().catch(() => null);
       translators.set(key, task);
@@ -772,12 +808,24 @@
 
     async function edgeSpeak(text, lead = 0, budgetMs = 15000) {
       text = root.TingyiDubbing.speechText(text, state.settings.targetLang);
+      const voice = state.settings.voice;
       const response = await Promise.race([
-        chrome.runtime.sendMessage({ type: "tts", text, voice: state.settings.voice }),
+        chrome.runtime.sendMessage({ type: "tts", text, voice }),
         wait(Math.min(budgetMs, 7000 + Math.max(0, lead) * 1000)).then(() => null),
       ]);
-      if (!response?.ok || !response.audio) throw new Error(response?.error || "语音暂不可用");
-      return response.audio;
+      if (response?.ok && response.audio) return response.audio;
+      const error = response?.error || "语音暂不可用";
+      if (root.TingyiLang.unsupportedVoiceError(error)) {
+        root.TingyiLang.markVoiceFailed(voice);
+        const next = root.TingyiLang.fallbackVoice(state.settings);
+        if (next && next !== voice) {
+          setStatus("这个音色暂时不可用，已改用可用音色", "info");
+          apply({ voice: next });
+          const retry = await chrome.runtime.sendMessage({ type: "tts", text, voice: next }).catch(() => null);
+          if (retry?.ok && retry.audio) return retry.audio;
+        }
+      }
+      throw new Error(error);
     }
 
     function speakSystem(text, segment, video, index = -1) {
@@ -831,7 +879,7 @@
     }
 
     function playingStatus(segment) {
-      const provider = { chrome: "本机翻译", google: "在线翻译", original: "视频字幕", glossary: "术语表", user: "已校对" };
+      const provider = { chrome: "浏览器翻译", google: "在线翻译", original: "视频字幕", glossary: "术语表", user: "已校对" };
       setStatus("正在配音 · " + (provider[segment.provider] || "字幕翻译"), "sync");
     }
 
@@ -1145,7 +1193,7 @@
         lang,
         onMode: () => {
           state.sourceLang = lang;
-          setStatus("正在用本机 Whisper 听写。首次要下载模型，会比画面慢一些", "info");
+          setStatus("正在识别视频里的语音。首次要下载模型，会比画面慢一些", "info");
         },
         onWaiting: (text) => setStatus(text, "info"),
         onPartial: (text) => {
@@ -1919,8 +1967,14 @@
     window.addEventListener("resize", placeOverlays, events);
     document.addEventListener("fullscreenchange", placeOverlays, events);
     observer.observe(document.documentElement, { childList: true, subtree: true });
-    root.TingyiSettings.load().then((settings) => {
-      if (!lifetime.signal.aborted) acceptSettings(settings);
+    Promise.all([
+      root.TingyiSettings.load(),
+      chrome.storage.local.get("tingyiVoiceHealth").catch(() => ({})),
+    ]).then(([settings, stored]) => {
+      root.TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
+      if (lifetime.signal.aborted) return;
+      const voice = root.TingyiLang.voiceFor(settings);
+      acceptSettings(voice === settings.voice ? settings : { ...settings, voice });
     });
     root.__tingyiEngine = api;
     return api;

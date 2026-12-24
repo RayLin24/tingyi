@@ -243,7 +243,10 @@
 .ty-sliders .ty-slider { display: grid; grid-template-columns: 1fr auto; height: auto; gap: 2px 4px; font-size: 12px; }
 .ty-sliders .ty-slider b { font-size: 12px; }
 .ty-sliders .ty-slider input { grid-row: 2; grid-column: 1 / 3; }
-.ty-foot { border-top: 1px solid var(--ty-line); height: 47px; }
+.ty-foot { border-top: 1px solid var(--ty-line); min-height: 47px; flex-wrap: wrap; }
+.ty-pref-io { display: flex; justify-content: flex-end; gap: 12px; padding: 0 0 12px; }
+.ty-pref-io button { border: 0; background: none; color: var(--ty-secondary); font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.ty-pref-io button:hover { color: var(--ty-accent); }
 .ty-foot button { color: var(--ty-secondary); padding: 5px 0; font-size: 12px; }
 .ty-foot button:hover { color: var(--ty-accent); }
 .ty-foot button svg:last-child { width: 13px; height: 13px; color: var(--ty-muted); }
@@ -492,6 +495,23 @@ video.ty-hide-cues::cue { opacity: 0; visibility: hidden; }
 .ty-badge::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: #ffbd38; }
 .ty-badge[data-kind="sync"]::before { background: #6be2ab; }
 .ty-badge[data-kind="error"]::before { background: #ff925c; }
+.ty-badge.ty-retryable {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ty-badge.ty-retryable button {
+  border: 0;
+  border-radius: 7px;
+  padding: 4px 8px;
+  background: #ffbd38;
+  color: #181917;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
 .ty-badge.ty-no-captions {
   z-index: 74;
   max-width: min(340px, calc(100% - 24px));

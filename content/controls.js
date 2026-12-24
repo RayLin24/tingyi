@@ -82,6 +82,7 @@
       '</div><div class="ty-sliders" data-sliders>' + range("size", "字号", 12, 40) + range("pos", "位置", 0, 40) + '</div></section>',
       '<footer class="ty-foot"><button type="button" data-style>' + icon("translate") + '<span></span>' + icon("down") + '</button>',
       '<button type="button" data-open="glossary">' + icon("terms") + '术语表' + icon("right") + '</button></footer>',
+      popup ? '<div class="ty-pref-io"><button type="button" data-export>导出设置</button><button type="button" data-import>导入设置</button><input data-import-file type="file" accept="application/json,.json" hidden></div>' : '',
       '</div><div class="ty-pop" data-pop hidden></div><div class="ty-sheet" data-sheet hidden></div>',
     ].join("");
     const $ = (selector) => container.querySelector(selector);
@@ -254,12 +255,17 @@
             voices.sort((a, b) => group(a) - group(b));
             if (voices.length) fragment.append(el("div", "ty-kicker", label(item.code)));
             for (const voice of voices) {
-              const gender = voice.system ? "系统" : voice.gender === "female" ? "女声" : "男声";
+              const unavailable = root.TingyiLang.voiceFailed?.(voice.id);
+              const gender = unavailable ? "暂不可用" : voice.system ? "系统" : voice.gender === "female" ? "女声" : "男声";
               const row = el("div", "ty-voice-item");
               const listen = button("", "ty-icon ty-listen", () => previewVoice(listen, voice.id, item.code), "play");
               listen.title = "试听" + voice.name;
               listen.setAttribute("aria-label", listen.title);
-              row.append(choice(voice.system ? voice.name : root.TingyiLang.voiceLabel(voice), gender, voice.id === settings.voice, () => selectVoice(voice, item.code)), listen);
+              if (unavailable) listen.disabled = true;
+              row.append(choice(voice.system ? voice.name : root.TingyiLang.voiceLabel(voice), gender, voice.id === settings.voice, () => {
+                if (unavailable) return;
+                selectVoice(voice, item.code);
+              }), listen);
               fragment.append(row);
             }
           }
@@ -304,7 +310,7 @@
       list.append(
         choice("自然配音", "英译简中时减少口头填充词，结合相邻字幕处理术语和常见习语。", settings.translationStyle === "natural", () => options.onChange?.({ translationStyle: "natural" })),
         choice("原句翻译", "按原句翻译，保留口语停顿和原词。仍会应用你的术语表。", settings.translationStyle === "literal", () => options.onChange?.({ translationStyle: "literal" })),
-        el("p", "ty-note", "优先使用视频自带的目标语言字幕。需要翻译时先用浏览器本机翻译，不可用时将字幕文本发送给 Google。在线音色会将配音文本发送给语音服务。"),
+        el("p", "ty-note", "优先使用视频自带的目标语言字幕。需要翻译时先用浏览器翻译，不可用时将字幕文本发送给在线翻译。在线音色会将配音文本发送给语音服务。"),
       );
       pop.append(list);
       list.querySelector('[aria-pressed="true"]')?.focus();
@@ -651,6 +657,13 @@
     }
     $("[data-style]").addEventListener("click", showStyle);
     $("[data-open]").addEventListener("click", openGlossary);
+    $("[data-export]")?.addEventListener("click", () => options.onExport?.());
+    $("[data-import]")?.addEventListener("click", () => $("[data-import-file]")?.click());
+    $("[data-import-file]")?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (file) options.onImport?.(file);
+    });
     $("[data-close]")?.addEventListener("click", options.onClose);
     adjust?.addEventListener("click", () => {
       const expanded = adjust.getAttribute("aria-expanded") !== "true";
