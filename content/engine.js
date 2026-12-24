@@ -828,7 +828,6 @@
       throw new Error(error);
     }
 
-
     function speakSystem(text, segment, video, index = -1) {
       const spoken = root.TingyiDubbing.speechText(String(text || "").trim(), state.settings.targetLang);
       if (!spoken || !video || video.paused || !state.settings.enabled || !state.settings.dubbed) return;
