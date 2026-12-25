@@ -31,9 +31,10 @@ const ui = TingyiControls.mount(app, {
     try {
       const next = TingyiSettings.importPayload(await file.text());
       update(await TingyiSettings.save(next));
-      hint("已导入设置和术语表。");
+      const count = next.glossary?.length || 0;
+      hint(count ? `已导入设置和术语表（共 ${count} 条术语）。` : "已导入设置和术语表。");
     } catch (error) {
-      hint(error.message || "导入失败，请选择听译导出的设置文件。");
+      hint(globalThis.TingyiErrors?.friendly(error, "导入失败，请选择听译导出的设置文件。") || "导入失败，请选择听译导出的设置文件。");
     }
   },
 });
@@ -76,8 +77,10 @@ async function prepare() {
     if (gen !== generation) return;
     prepared = { tab, ...plan, needsRequest, enabled: Boolean(status?.enabled) };
     if (plan.blocked) {
-      ui.setStatus("等待视频");
-      hint("请打开视频页面，或选择右上角的本地视频。");
+      ui.setStatus(plan.restricted ? "当前页面受限" : "等待视频");
+      hint(plan.restricted
+        ? "浏览器扩展商店页面不支持注入听译，请切换到视频网页。"
+        : "请打开视频页面，或选择右上角的本地视频。");
     } else if (needsRequest) {
       ui.setStatus("需要网站授权");
       hint("首次使用，请允许听译访问 " + new URL(tab.url).hostname + "。");
@@ -173,7 +176,12 @@ app.querySelector("[data-local]").addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("local/player.html") });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[TingyiSettings.KEY]) update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
+  if (area !== "local") return;
+  if (changes.tingyiVoiceHealth) {
+    TingyiLang.loadVoiceHealth(changes.tingyiVoiceHealth.newValue);
+    update(settings);
+  }
+  if (changes[TingyiSettings.KEY]) update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
 });
 chrome.tabs.onActivated.addListener(() => { if (!busy) prepare(); });
 chrome.tabs.onUpdated.addListener((_id, info, tab) => {

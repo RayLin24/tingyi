@@ -69,6 +69,20 @@
         "*://www.youtube-nocookie.com/*",
         "*://youtube-nocookie.com/*"
       ],
+      "js": ["page/hook.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://youtube.com/*",
+        "*://youtu.be/*",
+        "*://www.youtube-nocookie.com/*",
+        "*://youtube-nocookie.com/*"
+      ],
       "js": [
         "lib/catalog.js",
         "lib/languages.js",

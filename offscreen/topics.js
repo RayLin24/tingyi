@@ -10,7 +10,14 @@ if (env.backends?.onnx?.wasm) {
 let embedder = null;
 
 function load() {
-  if (!embedder) embedder = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", { quantized: true });
+  if (!embedder) {
+    const task = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", { quantized: true })
+      .catch((error) => {
+        if (embedder === task) embedder = null;
+        throw error;
+      });
+    embedder = task;
+  }
   return embedder;
 }
 
@@ -24,16 +31,27 @@ function cosine(left, right) {
     leftNorm += left[index] * left[index];
     rightNorm += right[index] * right[index];
   }
-  return dot / Math.sqrt(leftNorm * rightNorm);
+  const denom = Math.sqrt(leftNorm * rightNorm);
+  return denom ? dot / denom : 0;
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "topics-offscreen") return undefined;
   load().then(async (model) => {
     const scores = [];
+    const vectors = new Map();
+    const embed = async (raw) => {
+      const text = String(raw || "");
+      if (!vectors.has(text)) {
+        const vector = (await model(text, { pooling: "mean", normalize: true })).data;
+        if (vectors.size >= 512) vectors.clear();
+        vectors.set(text, vector);
+      }
+      return vectors.get(text);
+    };
     for (const pair of message.pairs || []) {
-      const left = (await model(String(pair[0] || ""), { pooling: "mean", normalize: true })).data;
-      const right = (await model(String(pair[1] || ""), { pooling: "mean", normalize: true })).data;
+      const left = await embed(pair?.[0]);
+      const right = await embed(pair?.[1]);
       scores.push(cosine(left, right));
     }
     sendResponse({ ok: true, scores });

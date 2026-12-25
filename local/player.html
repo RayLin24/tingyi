@@ -7,11 +7,12 @@
 </head>
 <body class="ty-local">
   <h1>听译</h1>
-  <p>打开本机视频。文件只在这台浏览器里播放，不会上传。可以附上 SRT 或 VTT；没有字幕时会尝试识别声音。</p>
+  <p>打开或拖入本机视频。文件只在这台浏览器里播放，不会上传。可附带 SRT、VTT 或 ASS 字幕；没有字幕时会尝试识别声音。</p>
   <div class="ty-files">
     <label>视频 <input data-video type="file" accept="video/*,audio/*"></label>
-    <label>字幕 <input data-subs type="file" accept=".srt,.vtt,text/vtt,application/x-subrip"></label>
+    <label>字幕 <input data-subs type="file" accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip"></label>
   </div>
+  <div class="ty-local-hint" data-local-hint role="status" hidden></div>
   <div class="ty-stage">
     <video controls playsinline></video>
     <div class="ty-local-bar"></div>

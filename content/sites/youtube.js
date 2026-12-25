@@ -1,6 +1,94 @@
 (function () {
   let latest = null;
   let captionRetryAt = 0;
+  const capturedByVideo = new Map();
+  const AUTH_KEYS = [
+    "pot", "potc", "c", "cver", "cbr", "cbrver", "cbrand", "cmodel",
+    "cos", "cosver", "cplatform", "xorb", "xobt", "xovt",
+  ];
+
+  function normalizeLang(code) {
+    return String(code || "").toLowerCase().replaceAll("_", "-");
+  }
+
+  function bucketFor(videoId) {
+    let bucket = capturedByVideo.get(videoId);
+    if (!bucket) {
+      bucket = { entries: new Map(), authParams: null, resourceUrls: [] };
+      capturedByVideo.set(videoId, bucket);
+      if (capturedByVideo.size > 8) {
+        const oldest = capturedByVideo.keys().next().value;
+        if (oldest && oldest !== videoId) capturedByVideo.delete(oldest);
+      }
+    }
+    return bucket;
+  }
+
+  function sanitizeAuthParams(raw) {
+    if (!raw || typeof raw !== "object" || !raw.pot) return null;
+    const clean = {};
+    for (const key of AUTH_KEYS) {
+      const value = raw[key];
+      if (typeof value === "string" && value) clean[key] = value;
+    }
+    return clean.pot ? clean : null;
+  }
+
+  function ingestCapture(item) {
+    if (!item || typeof item !== "object") return;
+    const meta = TingyiCaptions.extractTimedTextMeta(item.url);
+    if (!meta) return;
+    const videoId = /^[\w-]{4,}$/.test(meta.videoId) ? meta.videoId
+      : (/^[\w-]{4,}$/.test(item.videoId || "") ? item.videoId : "");
+    if (!videoId) return;
+    const bucket = bucketFor(videoId);
+    const auth = meta.authParams || sanitizeAuthParams(item.authParams);
+    if (auth?.pot) bucket.authParams = auth;
+    if (meta.pot && !bucket.resourceUrls.includes(meta.url)) {
+      bucket.resourceUrls.unshift(meta.url);
+      if (bucket.resourceUrls.length > 8) bucket.resourceUrls.length = 8;
+    }
+    if (!meta.tlang && typeof item.body === "string" && item.body.trim()) {
+      const lang = meta.lang || item.lang || "";
+      const kind = meta.kind || item.kind || "";
+      const key = `${normalizeLang(lang)}|${kind}`;
+      bucket.entries.set(key, { url: meta.url, lang, kind, body: item.body });
+      if (bucket.entries.size > 12) {
+        const oldest = bucket.entries.keys().next().value;
+        if (oldest && oldest !== key) bucket.entries.delete(oldest);
+      }
+    }
+  }
+
+  function ingestPageSnapshot(message) {
+    const videoId = /^[\w-]{4,}$/.test(message?.videoId || "") ? message.videoId : "";
+    if (!videoId) return;
+    if (Array.isArray(message.captured)) {
+      for (const entry of message.captured) {
+        ingestCapture({ ...entry, videoId: entry?.videoId || videoId });
+      }
+    }
+    const bucket = bucketFor(videoId);
+    if (Array.isArray(message.resourceUrls)) {
+      for (const rawUrl of message.resourceUrls) {
+        const meta = TingyiCaptions.extractTimedTextMeta(rawUrl);
+        if (!meta || (meta.videoId && meta.videoId !== videoId)) continue;
+        if (meta.authParams?.pot && !bucket.authParams?.pot) bucket.authParams = meta.authParams;
+        if (!bucket.resourceUrls.includes(meta.url)) {
+          bucket.resourceUrls.push(meta.url);
+          if (bucket.resourceUrls.length > 8) bucket.resourceUrls.length = 8;
+        }
+      }
+    }
+    const auth = sanitizeAuthParams(message.authParams);
+    if (auth?.pot && !bucket.authParams?.pot) bucket.authParams = auth;
+  }
+
+  window.addEventListener?.("message", (event) => {
+    if (event.source !== window || event.data?.source !== "tingyi") return;
+    if (event.data.type === "caption-data") ingestCapture(event.data);
+    else if (event.data.type === "tracks" || event.data.type === "trigger-result") ingestPageSnapshot(event.data);
+  });
 
   function isShort() {
     return String(location.pathname || "").startsWith("/shorts/");
@@ -35,12 +123,16 @@
   }
 
   function injectHook() {
-    if (document.documentElement.dataset.tingyiHook) return;
-    document.documentElement.dataset.tingyiHook = "1";
-    const script = document.createElement("script");
-    script.src = chrome.runtime.getURL("page/hook.js");
-    script.onload = () => script.remove();
-    (document.head || document.documentElement).append(script);
+    if (!document.documentElement.dataset.tingyiHook) {
+      document.documentElement.dataset.tingyiHook = "1";
+      const script = document.createElement("script");
+      script.src = chrome.runtime.getURL("page/hook.js");
+      script.onload = () => script.remove();
+      (document.head || document.documentElement).append(script);
+    }
+    try {
+      window.postMessage({ source: "tingyi-cs", type: "ping" }, "*");
+    } catch { /* ignore */ }
   }
 
   function requestTracks() {
@@ -53,11 +145,126 @@
         if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "tracks") return;
         clearTimeout(timer);
         window.removeEventListener("message", onMessage);
+        ingestPageSnapshot(event.data);
         resolve(event.data);
       }
       window.addEventListener("message", onMessage);
       window.postMessage({ source: "tingyi-cs", type: "ping" }, "*");
     });
+  }
+
+  function triggerPlayerCaptions(videoId, track) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", onMessage);
+        resolve(null);
+      }, 3600);
+      function onMessage(event) {
+        if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "trigger-result") return;
+        if (event.data.videoId && event.data.videoId !== videoId) return;
+        clearTimeout(timer);
+        window.removeEventListener("message", onMessage);
+        ingestPageSnapshot(event.data);
+        resolve(event.data);
+      }
+      window.addEventListener("message", onMessage);
+      window.postMessage({
+        source: "tingyi-cs",
+        type: "trigger-captions",
+        videoId,
+        track: track ? {
+          languageCode: track.languageCode || "",
+          kind: track.kind || "",
+          vssId: track.vssId || "",
+        } : null,
+      }, "*");
+    });
+  }
+
+  function trackSignature(track) {
+    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl);
+    return {
+      lang: normalizeLang(meta?.lang || track?.languageCode || ""),
+      kind: meta?.kind || track?.kind || "",
+    };
+  }
+
+  function sameTrackLang(a, b) {
+    const left = normalizeLang(a);
+    const right = normalizeLang(b);
+    if (!left || !right) return false;
+    if (left === right) return true;
+    const leftBare = !left.includes("-");
+    const rightBare = !right.includes("-");
+    return (leftBare || rightBare) && TingyiLang.sameLanguage(left, right);
+  }
+
+  function findCapturedCues(videoId, track) {
+    const bucket = capturedByVideo.get(videoId);
+    if (!bucket?.entries.size) return null;
+    const sig = trackSignature(track);
+    const exact = bucket.entries.get(`${sig.lang}|${sig.kind}`);
+    if (exact) {
+      const cues = TingyiCaptions.parseTimedText(exact.body);
+      if (cues.length) return cues;
+    }
+    for (const entry of bucket.entries.values()) {
+      if ((entry.kind || "") !== sig.kind || !sameTrackLang(entry.lang, sig.lang)) continue;
+      const cues = TingyiCaptions.parseTimedText(entry.body);
+      if (cues.length) return cues;
+    }
+    return null;
+  }
+
+  function findSignedResourceUrl(videoId, track) {
+    const bucket = capturedByVideo.get(videoId);
+    if (!bucket?.resourceUrls.length) return "";
+    const sig = trackSignature(track);
+    for (const rawUrl of bucket.resourceUrls) {
+      const meta = TingyiCaptions.extractTimedTextMeta(rawUrl);
+      if (!meta || meta.tlang || !meta.pot) continue;
+      if ((meta.kind || "") !== sig.kind) continue;
+      if (normalizeLang(meta.lang) === sig.lang || sameTrackLang(meta.lang, sig.lang)) {
+        return TingyiCaptions.timedTextUrl(meta.url);
+      }
+    }
+    return "";
+  }
+
+  function tracksFromCaptured(videoId) {
+    const bucket = capturedByVideo.get(videoId);
+    if (!bucket) return [];
+    const seen = new Set();
+    const list = [];
+    for (const entry of bucket.entries.values()) {
+      const key = `${normalizeLang(entry.lang)}|${entry.kind || ""}`;
+      if (!entry.lang || seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        baseUrl: entry.url,
+        languageCode: entry.lang,
+        kind: entry.kind || "",
+        isDefault: list.length === 0,
+        isAutoTranslated: false,
+        name: entry.lang,
+      });
+    }
+    for (const rawUrl of bucket.resourceUrls) {
+      const meta = TingyiCaptions.extractTimedTextMeta(rawUrl);
+      if (!meta || meta.tlang || !meta.lang) continue;
+      const key = `${normalizeLang(meta.lang)}|${meta.kind || ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        baseUrl: meta.url,
+        languageCode: meta.lang,
+        kind: meta.kind || "",
+        isDefault: list.length === 0,
+        isAutoTranslated: false,
+        name: meta.lang,
+      });
+    }
+    return list;
   }
 
   async function loadTracks(videoId) {
@@ -83,43 +290,77 @@
       });
       if (response.ok) {
         const player = await response.json();
-        if (player.videoDetails?.videoId && player.videoDetails.videoId !== videoId) return [];
+        if (player.videoDetails?.videoId && player.videoDetails.videoId !== videoId) return { tracks: [], pageMessage: null };
         const tracks = TingyiCaptions.tracksFromPlayer(player);
-        if (tracks.length) return tracks;
+        if (tracks.length) return { tracks, pageMessage: null };
       }
     } catch {
       /* The web player URL is often empty. Fall through to the page. */
     }
+    let lastMessage = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const message = await requestTracks();
-      if (message?.videoId === videoId && message.tracks?.length) return message.tracks;
+      if (message?.videoId === videoId) {
+        lastMessage = message;
+        if (message.tracks?.length) return { tracks: message.tracks, pageMessage: message };
+        const captured = tracksFromCaptured(videoId);
+        if (captured.length) return { tracks: captured, pageMessage: message };
+      }
       await new Promise((resolve) => setTimeout(resolve, 350));
     }
-    const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`, {
-      credentials: "include",
-      signal: AbortSignal.timeout(5000),
-    });
-    const html = await response.text();
-    const player = TingyiCaptions.extractAssigned(html, "ytInitialPlayerResponse");
-    return TingyiCaptions.tracksFromPlayer(player);
+    try {
+      const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`, {
+        credentials: "include",
+        signal: AbortSignal.timeout(5000),
+      });
+      const html = await response.text();
+      const player = TingyiCaptions.extractAssigned(html, "ytInitialPlayerResponse");
+      return { tracks: TingyiCaptions.tracksFromPlayer(player), pageMessage: lastMessage };
+    } catch {
+      return { tracks: tracksFromCaptured(videoId), pageMessage: lastMessage };
+    }
   }
 
-  async function readTrack(track) {
-    if (!track?.baseUrl || Date.now() < captionRetryAt) return null;
+  function resolveTrackUrl(track, videoId) {
+    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl);
+    if (!meta) return "";
+    if (!meta.pot) {
+      const signed = findSignedResourceUrl(videoId, track);
+      if (signed) return signed;
+    }
+    const authParams = capturedByVideo.get(videoId)?.authParams;
+    return TingyiCaptions.applyAuthParams(track.baseUrl, authParams);
+  }
+
+  async function fetchTimedText(fetchUrl) {
     try {
-      const url = new URL(TingyiCaptions.timedTextUrl(track.baseUrl));
+      const url = new URL(fetchUrl);
       if (url.protocol !== "https:" || !/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(url.hostname)
         || !/^\/(?:api\/)?timedtext\/?$/.test(url.pathname)) return null;
       const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(5000) });
       if (response.status === 429) captionRetryAt = Date.now() + Math.max(60, Number(response.headers.get("Retry-After")) || 0) * 1000;
       if (!response.ok) return null;
-      const raw = (await response.text()).replace(/^\)\]\}'[^\n]*\n/, "").trim();
-      if (!raw) return null;
-      const cues = TingyiCaptions.parseJson3(JSON.parse(raw));
+      const raw = await response.text();
+      const cues = TingyiCaptions.parseTimedText(raw);
       return cues.length ? cues : null;
     } catch {
       return null;
     }
+  }
+
+  async function readTrack(track, videoId, pending) {
+    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl);
+    if (!meta) return null;
+    const captured = findCapturedCues(videoId, track);
+    if (captured?.length) return captured;
+    if (Date.now() < captionRetryAt) return null;
+    const fetchUrl = resolveTrackUrl(track, videoId);
+    if (!fetchUrl) return null;
+    if (pending) {
+      if (!pending.has(fetchUrl)) pending.set(fetchUrl, fetchTimedText(fetchUrl));
+      return pending.get(fetchUrl);
+    }
+    return fetchTimedText(fetchUrl);
   }
 
   async function loadCaptionPair(tracks, settings, fetchTrack) {
@@ -263,18 +504,41 @@
           const key = [videoId, settings.sourceLang, settings.targetLang].join("|");
           if (latest?.key === key && latest.until > Date.now()) return latest.value;
           const pending = new Map();
-          const fetchTrack = (track) => {
-            if (!pending.has(track.baseUrl)) pending.set(track.baseUrl, readTrack(track));
-            return pending.get(track.baseUrl);
-          };
-          const tracks = await loadTracks(videoId);
+          const fetchTrack = (track) => readTrack(track, videoId, pending);
+          const initial = await loadTracks(videoId);
+          let tracks = initial.tracks || [];
+          let pageMessage = initial.pageMessage || null;
+          if (!tracks.length) tracks = tracksFromCaptured(videoId);
           let loaded = await loadCaptionPair(tracks, settings, fetchTrack);
-          // The page can expose a different valid URL after a navigation or
-          // pre-roll. Do not retry the identical empty URL or a rate limit.
-          if (!loaded && tracks.length && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
-            const message = await requestTracks();
-            if (message?.videoId === videoId && message.tracks?.length) {
-              loaded = await loadCaptionPair(message.tracks, settings, fetchTrack);
+          // The page can expose a different valid URL, intercepted timedtext
+          // body, or PO token after a navigation or pre-roll. Do not retry
+          // the identical empty URL or a rate limit.
+          if (!loaded && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
+            if (!pageMessage) {
+              const message = await requestTracks();
+              if (message?.videoId === videoId) pageMessage = message;
+            }
+            const nextTracks = pageMessage?.tracks?.length
+              ? pageMessage.tracks
+              : (tracks.length ? tracks : tracksFromCaptured(videoId));
+            if (nextTracks.length) {
+              tracks = nextTracks;
+              loaded = await loadCaptionPair(tracks, settings, fetchTrack);
+            }
+          }
+          // When direct timedtext requests return empty 200 without a PO token
+          // and CC was off, ask YouTube's own player to load the track briefly,
+          // capture its authenticated response/token, and restore CC state.
+          if (!loaded && pageMessage?.canTrigger && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
+            const preferred = TingyiCaptions.rankTracks(tracks, settings.targetLang, settings.sourceLang)[0] || null;
+            const triggered = await triggerPlayerCaptions(videoId, preferred);
+            if (triggered?.videoId === videoId) {
+              const nextTracks = triggered.tracks?.length
+                ? triggered.tracks
+                : (tracks.length ? tracks : tracksFromCaptured(videoId));
+              if (nextTracks.length) {
+                loaded = await loadCaptionPair(nextTracks, settings, fetchTrack);
+              }
             }
           }
           if (loaded) {
@@ -285,7 +549,12 @@
           /* The caption API can be blocked. A track on the player is the fallback. */
         }
       }
-      return cuesFromVideo(video, settings);
+      const fallback = await cuesFromVideo(video, settings);
+      if (fallback) return fallback;
+      if (videoId && Date.now() < captionRetryAt) {
+        throw new Error("YouTube 字幕接口限流，已保留原声");
+      }
+      return null;
     },
     injectHooks: injectHook,
   });

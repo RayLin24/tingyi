@@ -1,4 +1,9 @@
 const doc = document.querySelector("#doc");
+const statusNode = document.querySelector("[data-note-status]");
+
+function setStatus(text = "") {
+  if (statusNode) statusNode.textContent = text;
+}
 
 function downloadBytes(filename, bytes, type) {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
@@ -11,17 +16,45 @@ function downloadBytes(filename, bytes, type) {
 
 chrome.storage.session.get("tingyiNotes").then(({ tingyiNotes }) => {
   const notes = tingyiNotes || { title: "听译笔记", markdown: "没有笔记内容。" };
-  document.title = notes.title || "听译笔记";
+  const title = notes.title || "听译笔记";
+  document.title = title;
   doc.innerHTML = TingyiNotes.markdownToHtml(notes.markdown || "");
-  document.querySelector("[data-word]").addEventListener("click", () => {
-    downloadBytes(
-      "tingyi-notes.docx",
-      TingyiNotes.toDocx(notes.markdown || "", notes.title),
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    );
+  const wordBtn = document.querySelector("[data-word]");
+  const pdfBtn = document.querySelector("[data-pdf]");
+
+  wordBtn.addEventListener("click", () => {
+    try {
+      const filename = TingyiNotes.safeFilename(title, "听译笔记", "docx");
+      downloadBytes(
+        filename,
+        TingyiNotes.toDocx(notes.markdown || "", title),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      );
+      setStatus("已开始下载 Word");
+    } catch (error) {
+      setStatus(globalThis.TingyiErrors?.friendly(error, "Word 导出失败，请重试") || "Word 导出失败，请重试");
+    }
   });
-  document.querySelector("[data-pdf]").addEventListener("click", async () => {
-    const bytes = await TingyiNotes.renderNotesPdf(notes.markdown || "", notes.title);
-    downloadBytes("tingyi-notes.pdf", bytes, "application/pdf");
+
+  let pdfBusy = false;
+  pdfBtn.addEventListener("click", async () => {
+    if (pdfBusy) return;
+    pdfBusy = true;
+    pdfBtn.disabled = true;
+    const prev = pdfBtn.textContent;
+    pdfBtn.textContent = "正在生成 PDF…";
+    setStatus("");
+    try {
+      const filename = TingyiNotes.safeFilename(title, "听译笔记", "pdf");
+      const bytes = await TingyiNotes.renderNotesPdf(notes.markdown || "", title);
+      downloadBytes(filename, bytes, "application/pdf");
+      setStatus("已开始下载 PDF");
+    } catch (error) {
+      setStatus(globalThis.TingyiErrors?.friendly(error, "PDF 导出失败，请重试") || "PDF 导出失败，请重试");
+    } finally {
+      pdfBusy = false;
+      pdfBtn.disabled = false;
+      pdfBtn.textContent = prev;
+    }
   });
 });

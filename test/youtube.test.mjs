@@ -143,3 +143,371 @@ test("embed URLs still resolve the video ID and load captions", async () => {
   assert.deepEqual(app.hits, ["en"]);
 });
 
+test("parseTimedText handles srv3 XML with word timing, classic XML, VTT, and JSON3", () => {
+  const srv3 = `<?xml version="1.0" encoding="utf-8" ?><timedtext format="3"><body>
+    <p t="1000" d="4000"><s ac="0">the</s><s t="250"> only</s><s t="600"> way&#39;s &amp; here</s></p>
+    <p t="3200" d="1500">next &quot;line&quot;</p>
+  </body></timedtext>`;
+  const cues = TingyiCaptions.parseTimedText(srv3);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].text, "the only way's & here");
+  assert.equal(cues[0].start, 1);
+  assert.equal(cues[0].end, 3.2);
+  assert.equal(cues[0].words.length, 3);
+  assert.equal(cues[0].words[1].start, 1.25);
+  assert.equal(cues[0].words[2].end, 3.2);
+  assert.equal(cues[1].text, 'next "line"');
+
+  const classic = `<transcript><text start="0.5" dur="2.2">Hello &lt;world&gt;</text></transcript>`;
+  const classicCues = TingyiCaptions.parseTimedText(classic);
+  assert.equal(classicCues.length, 1);
+  assert.equal(classicCues[0].text, "Hello <world>");
+  assert.equal(classicCues[0].start, 0.5);
+
+  const vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBritish English practice\n";
+  const vttCues = TingyiCaptions.parseTimedText(vtt);
+  assert.equal(vttCues.length, 1);
+  assert.equal(vttCues[0].text, "British English practice");
+
+  const prefixedJson = `)]}'\n{"events":[{"tStartMs":500,"dDurationMs":1500,"segs":[{"utf8":"Hi"}]}]}`;
+  assert.equal(TingyiCaptions.parseTimedText(prefixedJson)[0].text, "Hi");
+});
+
+test("applyAuthParams attaches WEB PO token without mixing ANDROID URLs or untrusted hosts", () => {
+  const meta = TingyiCaptions.extractTimedTextMeta(
+    "https://www.youtube.com/api/timedtext?v=wOHrMYlkk10&lang=en-GB&pot=TOKEN123&potc=1&c=WEB&xorb=2",
+  );
+  assert.equal(meta.videoId, "wOHrMYlkk10");
+  assert.equal(meta.pot, "TOKEN123");
+  const webSigned = new URL(TingyiCaptions.applyAuthParams(
+    "https://www.youtube.com/api/timedtext?v=wOHrMYlkk10&lang=zh-Hans",
+    meta.authParams,
+  ));
+  assert.equal(webSigned.searchParams.get("pot"), "TOKEN123");
+  assert.equal(webSigned.searchParams.get("potc"), "1");
+  assert.equal(webSigned.searchParams.get("c"), "WEB");
+  assert.equal(webSigned.searchParams.get("fmt"), "json3");
+
+  const androidUrl = new URL(TingyiCaptions.applyAuthParams(
+    "https://www.youtube.com/api/timedtext?v=wOHrMYlkk10&lang=en&c=ANDROID",
+    meta.authParams,
+  ));
+  assert.equal(androidUrl.searchParams.get("pot"), null);
+  assert.equal(TingyiCaptions.extractTimedTextMeta("https://evil.example/api/timedtext?pot=x"), null);
+});
+
+test("ANDROID LOGIN_REQUIRED recovers from intercepted timedtext body without extra fetches", async () => {
+  const videoId = "wOHrMYlkk10";
+  const hits = [];
+  const video = { textTracks: [], querySelectorAll: () => [] };
+  const location = { href: `https://www.youtube.com/watch?v=${videoId}`, pathname: "/watch" };
+  const window = new EventTarget();
+  const capturedBody = JSON.stringify({
+    events: [{ tStartMs: 1000, dDurationMs: 2500, segs: [{ utf8: "the only way for you to understand" }] }],
+  });
+  window.postMessage = (msg) => {
+    if (msg?.type !== "ping") return;
+    const event = new Event("message");
+    event.source = window;
+    event.data = {
+      source: "tingyi",
+      type: "tracks",
+      videoId,
+      tracks: [{
+        languageCode: "en-GB",
+        kind: "",
+        baseUrl: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en-GB&exp=xpe`,
+      }],
+      captured: [{
+        videoId,
+        url: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en-GB&fmt=json3&pot=LIVEPOT&potc=1&c=WEB`,
+        lang: "en-GB",
+        kind: "",
+        tlang: "",
+        body: capturedBody,
+      }],
+    };
+    window.dispatchEvent(event);
+  };
+  let adapter;
+  runInNewContext(script, {
+    URL, window, location, document: { querySelector: () => null }, setTimeout, clearTimeout, AbortSignal,
+    TingyiCaptions, TingyiLang, TingyiSubs, TingyiYoutubeUrl: globalThis.TingyiYoutubeUrl,
+    TingyiEngine: { maybeStart(value) { adapter = value; } },
+    fetch: async (url) => {
+      const hit = new URL(url);
+      if (hit.pathname === "/youtubei/v1/player") {
+        return Response.json({ playabilityStatus: { status: "LOGIN_REQUIRED" } });
+      }
+      hits.push(hit.toString());
+      return new Response("");
+    },
+  });
+  const result = await adapter.loadCues(video, settings);
+  assert.equal(result.sourceLang, "en-GB");
+  assert.equal(result.cues[0].text, "the only way for you to understand");
+  assert.deepEqual(hits, []);
+});
+
+test("performance resource PO token recovers empty 200 tracks and ignores tlang body while keeping its pot", async () => {
+  const videoId = "wOHrMYlkk10";
+  const fetched = [];
+  const video = { textTracks: [], querySelectorAll: () => [] };
+  const location = { href: `https://www.youtube.com/watch?v=${videoId}`, pathname: "/watch" };
+  const window = new EventTarget();
+  window.postMessage = (msg) => {
+    if (msg?.type !== "ping") return;
+    const event = new Event("message");
+    event.source = window;
+    event.data = {
+      source: "tingyi",
+      type: "tracks",
+      videoId,
+      tracks: [
+        { languageCode: "en", kind: "asr", isDefault: true, baseUrl: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&kind=asr&exp=xpe` },
+      ],
+      captured: [{
+        videoId,
+        url: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&kind=asr&tlang=zh-Hans&pot=POTFROMTLANG&potc=1&c=WEB`,
+        lang: "en",
+        kind: "asr",
+        tlang: "zh-Hans",
+        body: JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: "不应直接当原文的机翻" }] }] }),
+      }],
+      resourceUrls: [
+        `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&kind=asr&tlang=zh-Hans&pot=POTFROMTLANG&potc=1&c=WEB`,
+      ],
+    };
+    window.dispatchEvent(event);
+  };
+  let adapter;
+  runInNewContext(script, {
+    URL, window, location, document: { querySelector: () => null }, setTimeout, clearTimeout, AbortSignal,
+    TingyiCaptions, TingyiLang, TingyiSubs, TingyiYoutubeUrl: globalThis.TingyiYoutubeUrl,
+    TingyiEngine: { maybeStart(value) { adapter = value; } },
+    fetch: async (url) => {
+      const hit = new URL(url);
+      if (hit.pathname === "/youtubei/v1/player") {
+        return Response.json({ playabilityStatus: { status: "LOGIN_REQUIRED" } });
+      }
+      fetched.push(hit.toString());
+      if (hit.searchParams.get("pot") === "POTFROMTLANG" && !hit.searchParams.get("tlang")) {
+        return caption("Original English caption with PO token.");
+      }
+      return new Response("");
+    },
+  });
+  const result = await adapter.loadCues(video, settings);
+  assert.equal(result.sourceLang, "en");
+  assert.equal(result.cues[0].text, "Original English caption with PO token.");
+  assert.equal(fetched.length, 1);
+  assert.equal(new URL(fetched[0]).searchParams.get("pot"), "POTFROMTLANG");
+  assert.equal(new URL(fetched[0]).searchParams.get("tlang"), null);
+});
+
+test("hook.js triggers player captions when CC is off, intercepts PO-token response, and restores CC off", async () => {
+  const hookScript = readFileSync(new URL("../page/hook.js", import.meta.url), "utf8");
+  const videoId = "wOHrMYlkk10";
+  const window = new EventTarget();
+  window.postMessage = (data) => {
+    const event = new Event("message");
+    event.source = window;
+    event.data = data;
+    setTimeout(() => window.dispatchEvent(event), 0);
+  };
+  const location = {
+    href: `https://www.youtube.com/watch?v=${videoId}`,
+    origin: "https://www.youtube.com",
+    pathname: "/watch",
+  };
+  const optionCalls = [];
+  let activeTrack = {};
+  const srv3Body = `<timedtext format="3"><body><p t="0" d="2400"><s>Welcome</s><s t="400"> to British English</s></p></body></timedtext>`;
+  const mockPlayer = {
+    classList: { contains: () => false },
+    getPlayerResponse: () => ({
+      videoDetails: { videoId },
+      captions: {
+        playerCaptionsTracklistRenderer: {
+          captionTracks: [{
+            languageCode: "en",
+            kind: "",
+            vssId: ".en",
+            baseUrl: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&exp=xpe`,
+            name: { simpleText: "English" },
+          }],
+          audioTracks: [{ defaultCaptionTrackIndex: 0 }],
+        },
+      },
+    }),
+    loadModule: () => {},
+    getOption: (mod, key) => {
+      if (mod !== "captions") return undefined;
+      if (key === "track") return activeTrack;
+      if (key === "tracklist") return [{ languageCode: "en", kind: "", vss_id: ".en" }];
+      return undefined;
+    },
+    setOption: (mod, key, value) => {
+      if (mod !== "captions" || key !== "track") return;
+      optionCalls.push(value);
+      activeTrack = value || {};
+      if (value?.languageCode) {
+        // Simulate YouTube's base.js issuing the PO-token-signed timedtext fetch
+        window.fetch(`https://www.youtube.com/api/timedtext?v=${videoId}&lang=${value.languageCode}&fmt=srv3&pot=FRESH_POT&potc=1&c=WEB`);
+      }
+    },
+    querySelector: () => null,
+  };
+  const rawFetch = async (url) => {
+    const hit = new URL(url);
+    if (hit.pathname === "/youtubei/v1/player") {
+      return Response.json({ playabilityStatus: { status: "LOGIN_REQUIRED" } });
+    }
+    if (hit.pathname === "/api/timedtext" && hit.searchParams.get("pot") === "FRESH_POT") {
+      return new Response(srv3Body, { status: 200 });
+    }
+    return new Response("", { status: 200 });
+  };
+  window.fetch = rawFetch;
+  const document = {
+    querySelector: (selector) => selector.includes("#movie_player") ? mockPlayer : null,
+    addEventListener: () => {},
+  };
+  // Load MAIN world hook.js first
+  runInNewContext(hookScript, {
+    URL, window, location, document, performance: { getEntriesByType: () => [] },
+    setTimeout, clearTimeout, TextDecoder,
+  });
+  // Load isolated-world youtube.js talking over the same window message bus
+  let adapter;
+  runInNewContext(script, {
+    URL, window, location, document, setTimeout, clearTimeout, AbortSignal,
+    TingyiCaptions, TingyiLang, TingyiSubs, TingyiYoutubeUrl: globalThis.TingyiYoutubeUrl,
+    TingyiEngine: { maybeStart(value) { adapter = value; } },
+    fetch: rawFetch,
+  });
+
+  const video = { textTracks: [], querySelectorAll: () => [] };
+  const result = await adapter.loadCues(video, settings);
+  assert.ok(result);
+  assert.equal(result.sourceLang, "en");
+  assert.equal(result.cues[0].text, "Welcome to British English");
+  assert.equal(result.cues[0].words.length, 2);
+  // Original CC-off state must be restored cleanly after capture
+  assert.equal(Object.keys(activeTrack).length, 0);
+  assert.equal(optionCalls.length, 2);
+  assert.equal(optionCalls[0].languageCode, "en");
+  assert.equal(Object.keys(optionCalls[1]).length, 0);
+});
+
+test("stale ytInitialPlayerResponse does not block hook.js from delivering captured captions for the next video", async () => {
+  const hookScript = readFileSync(new URL("../page/hook.js", import.meta.url), "utf8");
+  const window = new EventTarget();
+  window.ytInitialPlayerResponse = {
+    videoDetails: { videoId: "oldVideo1234" },
+    captions: { playerCaptionsTracklistRenderer: { captionTracks: [track("fr")] } },
+  };
+  const posted = [];
+  window.postMessage = (data) => {
+    posted.push(data);
+    const event = new Event("message");
+    event.source = window;
+    event.data = data;
+    window.dispatchEvent(event);
+  };
+  const location = {
+    href: "https://www.youtube.com/watch?v=newVideo5678",
+    origin: "https://www.youtube.com",
+    pathname: "/watch",
+  };
+  window.fetch = async () => new Response(JSON.stringify({
+    events: [{ tStartMs: 0, dDurationMs: 1800, segs: [{ utf8: "Fresh video caption" }] }],
+  }));
+  const document = { querySelector: () => null, addEventListener: () => {} };
+  runInNewContext(hookScript, {
+    URL, window, location, document, performance: { getEntriesByType: () => [] },
+    setTimeout, clearTimeout, TextDecoder,
+  });
+  await window.fetch("https://www.youtube.com/api/timedtext?v=newVideo5678&lang=en&fmt=json3&pot=NEWPOT");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  window.postMessage({ source: "tingyi-cs", type: "ping" });
+  const snap = posted.findLast((item) => item?.source === "tingyi" && item.type === "tracks");
+  assert.ok(snap);
+  assert.equal(snap.videoId, "newVideo5678");
+  assert.equal(snap.tracks.length, 0);
+  assert.equal(snap.captured.length, 1);
+  assert.equal(snap.captured[0].lang, "en");
+  assert.equal(snap.authParams.pot, "NEWPOT");
+});
+
+test("bilingual dual tracks reuse captured original captions and share PO token with target track, isolated per video", async () => {
+  const fetched = [];
+  const video = { textTracks: [], querySelectorAll: () => [] };
+  const location = { href: "https://www.youtube.com/watch?v=videoAlpha11", pathname: "/watch" };
+  const window = new EventTarget();
+  window.postMessage = (msg) => {
+    if (msg?.type !== "ping") return;
+    const id = new URL(location.href).searchParams.get("v");
+    const event = new Event("message");
+    event.source = window;
+    event.data = id === "videoAlpha11"
+      ? {
+        source: "tingyi",
+        type: "tracks",
+        videoId: id,
+        tracks: [
+          { languageCode: "en", kind: "", isDefault: true, baseUrl: `https://www.youtube.com/api/timedtext?v=${id}&lang=en` },
+          { languageCode: "zh-Hans", kind: "", isDefault: false, baseUrl: `https://www.youtube.com/api/timedtext?v=${id}&lang=zh-Hans` },
+        ],
+        captured: [{
+          videoId: id,
+          url: `https://www.youtube.com/api/timedtext?v=${id}&lang=en&fmt=json3&pot=ALPHAPOT&potc=1&c=WEB`,
+          lang: "en",
+          kind: "",
+          tlang: "",
+          body: JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: "Alpha English" }] }] }),
+        }],
+      }
+      : {
+        source: "tingyi",
+        type: "tracks",
+        videoId: id,
+        tracks: [{ languageCode: "en", kind: "", isDefault: true, baseUrl: `https://www.youtube.com/api/timedtext?v=${id}&lang=en` }],
+      };
+    window.dispatchEvent(event);
+  };
+  let adapter;
+  runInNewContext(script, {
+    URL, window, location, document: { querySelector: () => null }, setTimeout, clearTimeout, AbortSignal,
+    TingyiCaptions, TingyiLang, TingyiSubs, TingyiYoutubeUrl: globalThis.TingyiYoutubeUrl,
+    TingyiEngine: { maybeStart(value) { adapter = value; } },
+    fetch: async (url) => {
+      const hit = new URL(url);
+      if (hit.pathname === "/youtubei/v1/player") {
+        return Response.json({ playabilityStatus: { status: "LOGIN_REQUIRED" } });
+      }
+      fetched.push(hit.toString());
+      if (hit.searchParams.get("v") === "videoAlpha11" && hit.searchParams.get("lang") === "zh-Hans"
+        && hit.searchParams.get("pot") === "ALPHAPOT") {
+        return caption("阿尔法中文");
+      }
+      return new Response("");
+    },
+  });
+
+  const alpha = await adapter.loadCues(video, settings);
+  assert.equal(alpha.skipTranslation, true);
+  assert.equal(alpha.cues[0].text, "阿尔法中文");
+  assert.equal((await alpha.originalTask)[0].text, "Alpha English");
+  // Only zh-Hans should be fetched (with ALPHAPOT); en came from capture
+  assert.equal(fetched.length, 1);
+  assert.equal(new URL(fetched[0]).searchParams.get("lang"), "zh-Hans");
+  assert.equal(new URL(fetched[0]).searchParams.get("pot"), "ALPHAPOT");
+
+  // Switching to videoBeta22 must not reuse videoAlpha11's captured body or PO token
+  location.href = "https://www.youtube.com/watch?v=videoBeta22";
+  const beta = await adapter.loadCues(video, settings);
+  assert.equal(beta, null);
+  assert.equal(new URL(fetched.at(-1)).searchParams.get("pot"), null);
+});
+

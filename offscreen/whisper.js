@@ -49,12 +49,16 @@ function load(language) {
   if (!loading || currentModel !== model) {
     currentModel = model;
     transcriber = null;
-    loading = pipeline("automatic-speech-recognition", model, {
+    const task = pipeline("automatic-speech-recognition", model, {
       quantized: true,
     }).then((loaded) => {
       if (currentModel === model) transcriber = loaded;
       return loaded;
+    }, (error) => {
+      if (loading === task) loading = null;
+      throw error;
     });
+    loading = task;
   }
   return loading;
 }

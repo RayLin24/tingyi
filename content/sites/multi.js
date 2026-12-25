@@ -1,11 +1,16 @@
 (function () {
-  if (/(^|\.)youtube\.com$/.test(location.hostname) || location.hostname === "m.youtube.com") return;
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(location.hostname) || location.hostname === "youtu.be") return;
 
   const captured = [];
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "caption-file") return;
-    captured.push({ url: event.data.url, text: event.data.text });
-    if (captured.length > 8) captured.shift();
+    captured.push({
+      url: String(event.data.url || ""),
+      text: String(event.data.text || ""),
+      pageKey: site.key(),
+      href: location.href,
+    });
+    if (captured.length > 10) captured.shift();
   });
 
   function injectHook() {
@@ -107,40 +112,60 @@
 
   async function tracksFromVideo(video, settings) {
     const list = [...(video.textTracks || [])];
-    list.forEach((track) => {
-      if (track.mode === "disabled") track.mode = "hidden";
-    });
-    const fromFile = await cuesFromTrackElements(video, settings);
-    if (fromFile?.cues?.length) return fromFile;
-    const cuesReady = list.some((track) => track.cues?.length);
-    if (!cuesReady && list.length) {
-      await new Promise((resolve) => {
-        const done = () => resolve();
-        const timer = setTimeout(done, 2500);
-        list.forEach((track) => {
-          track.addEventListener?.("cuechange", () => {
-            if (track.cues?.length) {
-              clearTimeout(timer);
-              done();
-            }
+    const disabled = list.filter((track) => track.mode === "disabled" && (!track.kind || ["captions", "subtitles"].includes(track.kind)));
+    try {
+      disabled.forEach((track) => { track.mode = "hidden"; });
+      const fromFile = await cuesFromTrackElements(video, settings);
+      if (fromFile?.cues?.length) return fromFile;
+      const cuesReady = list.some((track) => track.cues?.length);
+      if (!cuesReady && list.length) {
+        await new Promise((resolve) => {
+          const cleanups = [];
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cleanups.forEach((fn) => fn());
+            resolve();
+          };
+          const timer = setTimeout(done, 2500);
+          list.forEach((track) => {
+            if (!track.addEventListener) return;
+            const onCue = () => {
+              if (track.cues?.length) done();
+            };
+            track.addEventListener("cuechange", onCue);
+            cleanups.push(() => track.removeEventListener?.("cuechange", onCue));
           });
         });
-      });
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
+      if (found?.cues?.length) return found;
+      return null;
+    } finally {
+      disabled.forEach((track) => { if (track.mode === "hidden") track.mode = "disabled"; });
     }
-    const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
-    if (found?.cues?.length) return found;
-    return null;
   }
 
   async function cuesFromTrackElements(video, settings) {
-    const extra = video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [];
-    const elements = [...video.querySelectorAll("track"), ...extra];
+    const seen = new Set();
+    const elements = [];
+    for (const element of [...video.querySelectorAll("track"), ...(video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [])]) {
+      if (!element?.src || seen.has(element.src)) continue;
+      seen.add(element.src);
+      elements.push(element);
+    }
+    elements.sort((a, b) => {
+      const rank = (el) => (TingyiLang.sameLanguage(el.srclang || "", settings.targetLang) ? 2 : 0)
+        + (settings.sourceLang !== "auto" && TingyiLang.sameLanguage(el.srclang || "", settings.sourceLang) ? 1 : 0);
+      return rank(b) - rank(a);
+    });
     for (const element of elements) {
-      if (!element.src) continue;
       try {
-        const response = await fetch(element.src);
+        const response = await fetch(element.src, { signal: AbortSignal.timeout(4500) });
         if (!response.ok) continue;
         const cues = TingyiSubs.parseCaptionFile(await response.text());
         if (!cues.length) continue;
@@ -155,13 +180,29 @@
   }
 
   function fromCaptured(settings) {
+    const currentKey = site.key();
+    const currentHref = location.href;
     for (let index = captured.length - 1; index >= 0; index -= 1) {
-      const cues = TingyiSubs.parseCaptionFile(captured[index].text);
+      const item = captured[index];
+      if (currentKey && item.pageKey && item.pageKey !== currentKey) continue;
+      if (!currentKey && item.href && item.href !== currentHref) continue;
+      const cues = TingyiSubs.parseCaptionFile(item.text);
       if (cues.length) {
         return { cues, sourceLang: "", skipTranslation: false, note: "" };
       }
     }
     return null;
+  }
+
+  async function fetchBiliSubtitle(item) {
+    const url = String(item?.subtitle_url || "");
+    if (!url) return null;
+    const full = url.startsWith("http") ? url : `https:${url}`;
+    const response = await fetch(full, { credentials: "include", signal: AbortSignal.timeout(4500) });
+    if (!response.ok) return null;
+    const body = await response.json();
+    const cues = TingyiSubs.parseCueJson(body);
+    return cues?.length ? cues : null;
   }
 
   async function loadBilibili(settings) {
@@ -171,6 +212,7 @@
       credentials: "include",
       signal: AbortSignal.timeout(4000),
     });
+    if (!viewResponse.ok) return null;
     const view = await viewResponse.json();
     if (view?.code === -101 || view?.code === -404) {
       throw new Error("B 站需要登录才能读这个视频");
@@ -185,6 +227,7 @@
       credentials: "include",
       signal: AbortSignal.timeout(4000),
     });
+    if (!playerResponse.ok) return null;
     const player = await playerResponse.json();
     const subs = player?.data?.subtitle?.subtitles || [];
     if (!subs.length) return null;
@@ -194,19 +237,20 @@
       return score(b) - score(a);
     });
     const chosen = ranked[0];
-    const url = String(chosen.subtitle_url || "");
-    if (!url) return null;
-    const full = url.startsWith("http") ? url : `https:${url}`;
-    const body = await fetch(full, { credentials: "include" }).then((response) => response.json());
-    const cues = TingyiSubs.parseCueJson(body);
+    const cues = await fetchBiliSubtitle(chosen);
     if (!cues?.length) return null;
     const sourceLang = biliLang(chosen.lan);
     const skip = TingyiLang.sameLanguage(sourceLang, settings.targetLang);
+    const originalSub = skip
+      ? ranked.find((item) => item !== chosen && !TingyiLang.sameLanguage(biliLang(item.lan), settings.targetLang))
+      : null;
     return {
       cues,
       sourceLang,
       skipTranslation: skip,
-      note: "",
+      originalTask: originalSub ? fetchBiliSubtitle(originalSub).catch(() => null) : null,
+      originalLang: originalSub ? biliLang(originalSub.lan) : "",
+      note: skip ? "视频自带字幕" : "",
     };
   }
 
@@ -232,6 +276,7 @@
   TingyiEngine.maybeStart({
     id: site.id,
     video: mainVideo,
+    title: () => (document.title || "").replace(/(?:_哔哩哔哩_bilibili|\s*[-–—|]\s*(?:Udemy|Coursera|Gumroad|X))\s*$/i, "").trim().slice(0, 180),
     videoKey() {
       if (!mainVideo() && site.id !== "bilibili" && site.id !== "udemy" && site.id !== "coursera") return "";
       return site.key();

@@ -1,7 +1,5 @@
 importScripts("lib/errors.js");
 
-let opening = null;
-
 const GENERIC_FILES = [
   "lib/catalog.js",
   "lib/languages.js",
@@ -141,14 +139,43 @@ async function askOffscreen(text, voice) {
   return { ok: false, error: lastError };
 }
 
+const VOICE_HEALTH_TTL_MS = 24 * 60 * 60 * 1000;
+
+function pruneVoiceHealth(raw, now = Date.now()) {
+  const failedAt = {};
+  const sourceAt = raw?.failedAt && typeof raw.failedAt === "object" ? raw.failedAt : {};
+  for (const [id, ts] of Object.entries(sourceAt)) {
+    const at = Number(ts);
+    if (id && Number.isFinite(at) && now - at < VOICE_HEALTH_TTL_MS) failedAt[id] = at;
+  }
+  for (const id of Array.isArray(raw?.failed) ? raw.failed : []) {
+    if (!id || Object.prototype.hasOwnProperty.call(sourceAt, id)) continue;
+    failedAt[id] = now;
+  }
+  return { failed: Object.keys(failedAt), failedAt };
+}
+
 async function rememberVoiceFailure(voice, error) {
   if (!voice || !/(?:^|\b)1007\b|Unsupported voice/i.test(String(error || ""))) return;
   try {
     const stored = await chrome.storage.local.get("tingyiVoiceHealth");
-    const failed = new Set(stored.tingyiVoiceHealth?.failed || []);
-    failed.add(voice);
-    await chrome.storage.local.set({ tingyiVoiceHealth: { failed: [...failed] } });
+    const next = pruneVoiceHealth(stored.tingyiVoiceHealth);
+    next.failedAt[voice] = Date.now();
+    next.failed = Object.keys(next.failedAt);
+    await chrome.storage.local.set({ tingyiVoiceHealth: next });
   } catch { /* health is advisory; speech already failed over */ }
+}
+
+async function clearVoiceFailure(voice) {
+  if (!voice) return;
+  try {
+    const stored = await chrome.storage.local.get("tingyiVoiceHealth");
+    const next = pruneVoiceHealth(stored.tingyiVoiceHealth);
+    if (!Object.prototype.hasOwnProperty.call(next.failedAt, voice)) return;
+    delete next.failedAt[voice];
+    next.failed = Object.keys(next.failedAt);
+    await chrome.storage.local.set({ tingyiVoiceHealth: next });
+  } catch { /* health is advisory */ }
 }
 
 const pendingVoices = new Map();
@@ -177,6 +204,16 @@ function stopSystemTts(sender) {
   current.finish({ ok: false, error: "已停止朗读" });
 }
 
+function stopSystemTtsByTab(tabId) {
+  if (!activeSpeech || activeSpeech.tabId == null || activeSpeech.tabId !== tabId) return;
+  const current = activeSpeech;
+  activeSpeech = null;
+  if (current.started) {
+    try { chrome.tts.stop(); } catch { /* the engine may already be gone */ }
+  }
+  current.finish({ ok: false, error: "已停止朗读" });
+}
+
 function speakSystemTts(message, sender) {
   return new Promise((resolve) => {
     const text = String(message?.text || "").trim();
@@ -186,7 +223,7 @@ function speakSystemTts(message, sender) {
     }
     // getVoices and start are asynchronous. A seek/stop before either one
     // completes must not cause an old sentence to speak over the next one.
-    const speech = { owner: speechOwner(sender), started: false, audible: false, finish };
+    const speech = { owner: speechOwner(sender), tabId: sender.tab?.id ?? null, started: false, audible: false, finish };
     activeSpeech = speech;
     const timer = setTimeout(() => {
       const stop = activeSpeech === speech && speech.started;
@@ -248,6 +285,28 @@ chrome.runtime.onInstalled.addListener(() => {
   restoreAllowed();
 });
 restoreAllowed();
+
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  topVideoAt.delete(tabId);
+  stopSystemTtsByTab(tabId);
+});
+
+chrome.permissions?.onRemoved?.addListener((removed) => {
+  const origins = removed?.origins;
+  if (!Array.isArray(origins) || !origins.length) return;
+  const gone = new Set(origins);
+  chrome.storage.local.get(ALLOWED_KEY).then(async (stored) => {
+    const previous = stored[ALLOWED_KEY] || [];
+    const kept = previous.filter((pattern) => !gone.has(pattern));
+    if (kept.length !== previous.length) {
+      await chrome.storage.local.set({ [ALLOWED_KEY]: kept });
+    }
+    const ids = [...gone].map(scriptId);
+    if (ids.length && chrome.scripting?.unregisterContentScripts) {
+      await chrome.scripting.unregisterContentScripts({ ids }).catch(() => {});
+    }
+  }).catch(() => {});
+});
 
 function transcribeOffscreen(audio, language) {
   return ensureOffscreen().then(async () => {
@@ -373,7 +432,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "tts") {
     synthesizeOnce(message.text, message.voice)
       .then(async (result) => {
-        if (!result?.ok) await rememberVoiceFailure(message.voice, result?.error);
+        if (result?.ok) await clearVoiceFailure(message.voice);
+        else await rememberVoiceFailure(message.voice, result?.error);
         sendResponse(result);
       })
       .catch(async (error) => {
@@ -385,7 +445,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "voice-health") {
     chrome.storage.local.get("tingyiVoiceHealth")
-      .then((stored) => sendResponse({ ok: true, failed: stored.tingyiVoiceHealth?.failed || [] }))
+      .then((stored) => {
+        const health = pruneVoiceHealth(stored.tingyiVoiceHealth);
+        sendResponse({ ok: true, failed: health.failed, failedAt: health.failedAt });
+      })
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), failed: [] }));
     return true;
   }

@@ -120,10 +120,22 @@
       onToggle: () => toggle(),
       onClose: () => closePanel(),
       transcript: () => {
-        const rows = state.mode === "captions" ? state.segments : [];
+        const rows = state.mode === "captions" || state.mode === "asr" ? state.segments : [];
         const time = state.bound?.currentTime || 0;
         const current = root.TingyiSegment.indexAt(rows, time);
         return { rows, index: current >= 0 ? current : Math.min(rows.length - 1, root.TingyiSegment.nextIndex(rows, time)) };
+      },
+      exportSubs: (mode) => {
+        const rows = state.mode === "captions" || state.mode === "asr" ? state.segments : [];
+        const content = root.TingyiSubs.formatSrt(rows, mode);
+        if (!content) {
+          ui.setStatus("当前没有可导出的字幕", "error");
+          return;
+        }
+        const label = mode === "translation" ? "译文字幕" : "双语字幕";
+        const filename = root.TingyiNotes.safeFilename(adapter.title?.() || document.title, label, "srt");
+        downloadBlob(filename, new Blob([content], { type: "application/x-subrip;charset=utf-8" }));
+        ui.setStatus(`已导出${label} (.srt)`, "info");
       },
       readLine: async (row) => {
         const index = state.segments.indexOf(row);
@@ -152,24 +164,29 @@
       onPlace: () => placeOverlays(),
       onSeek: (time) => seekTo(time),
       copyText: async (text) => {
-        downloadBlob("tingyi-notes.md", new Blob([text], { type: "text/markdown;charset=utf-8" }));
+        const filename = root.TingyiNotes.safeFilename(adapter.title?.() || document.title, "听译笔记", "md");
+        downloadBlob(filename, new Blob([text], { type: "text/markdown;charset=utf-8" }));
         const ok = await copyText(text);
         ui.setStatus(ok ? "已下载 Markdown" : "已下载 Markdown，复制失败", ok ? "info" : "error");
       },
       downloadWord: (study) => {
-        const bytes = root.TingyiNotes.toDocx(study.markdown, "听译笔记");
-        downloadBlob("tingyi-notes.docx", new Blob([bytes], {
+        const title = study.title || adapter.title?.() || "听译笔记";
+        const filename = root.TingyiNotes.safeFilename(title, "听译笔记", "docx");
+        const bytes = root.TingyiNotes.toDocx(study.markdown, title);
+        downloadBlob(filename, new Blob([bytes], {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         }));
         ui.setStatus("已下载 Word", "info");
       },
       openPdf: async (study) => {
         try {
-          const bytes = await root.TingyiNotes.renderNotesPdf(study.markdown, "听译笔记");
-          downloadBlob("tingyi-notes.pdf", new Blob([bytes], { type: "application/pdf" }));
+          const title = study.title || adapter.title?.() || "听译笔记";
+          const filename = root.TingyiNotes.safeFilename(title, "听译笔记", "pdf");
+          const bytes = await root.TingyiNotes.renderNotesPdf(study.markdown, title);
+          downloadBlob(filename, new Blob([bytes], { type: "application/pdf" }));
           ui.setStatus("已下载 PDF", "info");
         } catch (error) {
-          ui.setStatus(error?.message || "PDF 导出失败", "error");
+          ui.setStatus(root.TingyiErrors?.friendly(error, "PDF 导出失败") || "PDF 导出失败", "error");
         }
       },
     });
@@ -817,16 +834,26 @@
         chrome.runtime.sendMessage({ type: "tts", text, voice }),
         wait(Math.min(budgetMs, 7000 + Math.max(0, lead) * 1000)).then(() => null),
       ]);
-      if (response?.ok && response.audio) return response.audio;
+      if (response?.ok && response.audio) {
+        root.TingyiLang.clearVoiceFailed?.(voice);
+        return response.audio;
+      }
       const error = response?.error || "语音暂不可用";
       if (root.TingyiLang.unsupportedVoiceError(error)) {
         root.TingyiLang.markVoiceFailed(voice);
         const next = root.TingyiLang.fallbackVoice(state.settings);
         if (next && next !== voice) {
           setStatus("这个音色暂时不可用，已改用可用音色", "info");
-          apply({ voice: next });
+          state.settings = { ...state.settings, voice: next };
+          if (savedSettings) savedSettings = { ...savedSettings, voice: next };
+          reflect();
+          root.TingyiSettings.save({ voice: next }).catch(() => {});
           const retry = await chrome.runtime.sendMessage({ type: "tts", text, voice: next }).catch(() => null);
-          if (retry?.ok && retry.audio) return retry.audio;
+          if (retry?.ok && retry.audio) {
+            root.TingyiLang.clearVoiceFailed?.(next);
+            return retry.audio;
+          }
+          if (root.TingyiLang.unsupportedVoiceError(retry?.error)) root.TingyiLang.markVoiceFailed(next);
         }
       }
       throw new Error(error);
@@ -1437,7 +1464,7 @@
       // to download an ASR model. Keep the native player fully usable.
       if (adapter.id === "youtube") {
         state.mode = "no-captions";
-        setStatus("未读到字幕，已保留原声", "info");
+        setStatus(captionError || "未读到字幕，已保留原声", captionError ? "error" : "info");
         return;
       }
       state.mode = "asr";
@@ -1597,12 +1624,13 @@
         }).catch((error) => {
           const message = error?.message || String(error);
           publishSummary({ state: "error", error: message });
+          summaryModelPromise = null;
           return null;
         });
       } catch (error) {
         const message = error?.message || String(error);
         publishSummary({ state: "error", error: message });
-        summaryModelPromise = Promise.resolve(null);
+        summaryModelPromise = null;
       }
     }
 
@@ -1695,6 +1723,8 @@
 
     async function repairEnglishChapters(study, segments) {
       const target = state.settings?.targetLang || "zh-CN";
+      const targetFamily = root.TingyiLang.family(target);
+      if (targetFamily !== "zh" && targetFamily !== "zh-hant") return;
       for (const chapter of study.chapters) {
         const blob = `${chapter.title}\n${(chapter.bullets || []).join("\n")}`;
         const hasChinese = /[\u4e00-\u9fff]/.test(blob);
@@ -1729,6 +1759,31 @@
       }
     }
 
+    async function chapterTranslatedLines(chapter, segments, sourceLang) {
+      const rows = segments
+        .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+        .map((segment) => ({
+          source: root.TingyiNotes.stripMarkers(segment.source),
+          cached: root.TingyiNotes.stripMarkers(segment.translated || ""),
+        }))
+        .filter((item) => item.source || item.cached);
+      if (!rows.length) return [];
+      const missingIndices = [];
+      const missingTexts = [];
+      rows.forEach((item, index) => {
+        if (!item.cached && item.source) {
+          missingIndices.push(index);
+          missingTexts.push(item.source);
+        }
+      });
+      const fetched = missingTexts.length ? await translateStudyLines(missingTexts, sourceLang) : [];
+      const translatedLines = rows.map((item) => item.cached || item.source);
+      missingIndices.forEach((rowIndex, fetchIndex) => {
+        if (fetched[fetchIndex]) translatedLines[rowIndex] = fetched[fetchIndex];
+      });
+      return translatedLines;
+    }
+
     async function currentStudy() {
       // Chapter buttons have to appear before a full-video translation returns.
       // Lines already dubbed use that wording. The rest stay on the caption text.
@@ -1736,20 +1791,27 @@
       try {
         const pairs = [];
         for (let index = 1; index < state.segments.length; index += 1) {
-          pairs.push([state.segments[index - 1].text, state.segments[index].text]);
+          const previous = state.segments[index - 1];
+          const current = state.segments[index];
+          if (current.start - previous.end >= 12) continue;
+          pairs.push([previous.text, current.text]);
         }
-        if (pairs.length) {
-          const scored = await chrome.runtime.sendMessage({ type: "topics", pairs });
+        if (pairs.length && pairs.length <= 240) {
+          const scored = await Promise.race([
+            chrome.runtime.sendMessage({ type: "topics", pairs }),
+            wait(3500).then(() => null),
+          ]);
           (scored?.scores || []).forEach((score, index) => {
             const pair = pairs[index];
-            if (pair) meaningScores.set(`${pair[0]}\n${pair[1]}`, score);
+            if (pair && Number.isFinite(score)) meaningScores.set(`${pair[0]}\n${pair[1]}`, score);
           });
         }
       } catch { /* lexical grouping still runs */ }
       const segments = state.segments.map((segment) => ({
         start: segment.start,
         end: segment.end,
-        text: segment.translated || segment.text,
+        text: segment.correction || segment.translated || segment.text,
+        translated: segment.correction || segment.translated || "",
         source: segment.text,
       }));
       if (!state.autoGlossary && state.settings.translationStyle === "natural" && state.settings.targetLang === "zh-CN") {
@@ -1773,12 +1835,7 @@
         const canTranslate = !state.skipTranslation && !root.TingyiLang.sameLanguage(state.sourceLang || "en", target);
         if (canTranslate) {
           for (const chapter of study.chapters) {
-            const sourceLines = segments
-              .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
-              .map((segment) => root.TingyiNotes.stripMarkers(segment.source))
-              .filter(Boolean);
-            if (!sourceLines.length) continue;
-            const translatedLines = await translateStudyLines(sourceLines, state.sourceLang || "en");
+            const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
             const referent = root.TingyiNotes.referentOf(translatedLines);
             const bullets = translatedLines
               .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
@@ -1795,8 +1852,8 @@
           await translateStudyFields(study);
           root.TingyiNotes.condenseStudy(study);
         }
-        const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
-        return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
+        const title = adapter.title?.() || document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
+        return { ...study, title, markdown: root.TingyiNotes.toMarkdown(study, title) };
       }
       if (extra) {
         const target = state.settings?.targetLang || "zh-CN";
@@ -1809,15 +1866,9 @@
         study.modelOverview = summary;
         study.method = "summarizer";
       }
-      const target = state.settings?.targetLang || "zh-CN";
       let rewritten = 0;
       for (const chapter of study.chapters) {
-        const sourceLines = segments
-          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
-          .map((segment) => root.TingyiNotes.stripMarkers(segment.source))
-          .filter(Boolean);
-        if (!sourceLines.length) continue;
-        const translatedLines = await translateStudyLines(sourceLines, state.sourceLang || "en");
+        const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
         const referent = root.TingyiNotes.referentOf(translatedLines);
         const bullets = translatedLines
           .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
@@ -1835,8 +1886,8 @@
         study.excerpt = "";
         root.TingyiNotes.fluentChapters(study);
       }
-      const title = document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
-      return { ...study, markdown: root.TingyiNotes.toMarkdown(study, title) };
+      const title = adapter.title?.() || document.title?.replace(/\s+[-|].*$/, "").trim() || "听译笔记";
+      return { ...study, title, markdown: root.TingyiNotes.toMarkdown(study, title) };
     }
 
     function seekTo(time) {
@@ -1910,7 +1961,12 @@
     }
 
     function onSettings(changes, area) {
-      if (area !== "local" || !changes[root.TingyiSettings.KEY]) return;
+      if (area !== "local") return;
+      if (changes.tingyiVoiceHealth) {
+        root.TingyiLang.loadVoiceHealth(changes.tingyiVoiceHealth.newValue);
+        if (state.settings) reflect();
+      }
+      if (!changes[root.TingyiSettings.KEY]) return;
       acceptSettings(root.TingyiSettings.normalize(changes[root.TingyiSettings.KEY].newValue));
     }
     chrome.storage.onChanged.addListener(onSettings);
@@ -1955,8 +2011,22 @@
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onSettings);
         observer.disconnect();
+        for (const task of translators.values()) {
+          task.then((translator) => translator?.destroy?.()).catch(() => {});
+        }
+        translators.clear();
+        if (summaryModelPromise) {
+          summaryModelPromise.then((model) => model?.destroy?.()).catch(() => {});
+          summaryModelPromise = null;
+        }
+        if (state.ctx) {
+          try { state.ctx.close?.(); } catch { /* already closed */ }
+          state.ctx = null;
+          state.gain = null;
+        }
         ui.destroy?.();
         button.remove();
+        toolsButton.remove();
         panel.remove();
         sub.remove();
         badge.remove();

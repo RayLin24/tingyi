@@ -533,6 +533,14 @@
       });
       editor.append(navigation, time, source, translation, actions,
         el("p", "ty-note", "修改仅对本次配音生效。常用译法可加入术语表。"));
+      if (options.exportSubs) {
+        const exportRow = el("div", "ty-row ty-apply");
+        exportRow.append(
+          button("导出双语 SRT", "ty-plain", () => options.exportSubs("bilingual")),
+          button("导出译文 SRT", "ty-plain", () => options.exportSubs("translation")),
+        );
+        editor.append(exportRow);
+      }
       list.append(searchBar, matches, editor);
       draw(at);
     }
@@ -586,43 +594,138 @@
       const add = el("button", "ty-do", "保存");
       add.type = "submit";
       form.append(source, target, add);
-      const terms = el("div", "ty-terms");
+
+      const metaRow = el("div", "ty-row ty-glossary-meta");
       const hint = el("p", "ty-note");
+      const bulkToggle = button("批量粘贴", "ty-link", () => {
+        bulkBox.hidden = !bulkBox.hidden;
+        bulkToggle.setAttribute("aria-expanded", String(!bulkBox.hidden));
+        if (!bulkBox.hidden) bulkArea.focus();
+      });
+      bulkToggle.dataset.glossaryBulk = "";
+      bulkToggle.setAttribute("aria-expanded", "false");
+      metaRow.append(hint, bulkToggle);
+
+      const bulkBox = el("div", "ty-bulk");
+      bulkBox.hidden = true;
+      const bulkArea = el("textarea", "ty-correction");
+      bulkArea.rows = 4;
+      bulkArea.placeholder = "每行一条，支持 = 或 -> 分隔，例如：\nGPU=显卡\nbackpropagation -> 反向传播";
+      bulkArea.setAttribute("aria-label", "批量粘贴术语");
+      const bulkActions = el("div", "ty-row ty-apply");
+      const bulkCancel = button("收起", "ty-plain", () => {
+        bulkBox.hidden = true;
+        bulkToggle.setAttribute("aria-expanded", "false");
+      });
+      const bulkApply = button("批量导入", "ty-do", () => {
+        const result = root.TingyiSettings.parseGlossaryText(bulkArea.value, settings.glossary, 80);
+        if (!result.added && !result.updated) {
+          flashHint(result.overflow
+            ? "已达到 80 条上限，请先移除不再使用的术语。"
+            : "未识别到有效术语，请用「原文=译法」格式每行一条。");
+          return;
+        }
+        save(result.glossary);
+        bulkArea.value = "";
+        bulkBox.hidden = true;
+        bulkToggle.setAttribute("aria-expanded", "false");
+        const parts = [];
+        if (result.added) parts.push(`新增 ${result.added} 条`);
+        if (result.updated) parts.push(`更新 ${result.updated} 条`);
+        if (result.overflow) parts.push(`${result.overflow} 条超出上限未导入`);
+        if (result.skipped) parts.push(`跳过 ${result.skipped} 行无效格式`);
+        flashHint(`已${parts.join("，")}。`);
+      });
+      bulkActions.append(bulkCancel, bulkApply);
+      bulkBox.append(bulkArea, bulkActions);
+
+      const filterBar = el("div", "ty-search ty-glossary-search");
+      filterBar.innerHTML = icon("search");
+      const filterInput = el("input", "");
+      filterInput.type = "search";
+      filterInput.placeholder = "搜索已保存的术语";
+      filterInput.setAttribute("aria-label", "搜索已保存的术语");
+      filterBar.append(filterInput);
+      filterBar.hidden = true;
+
+      const terms = el("div", "ty-terms");
+      let flashMessage = "";
+      let flashTimer = 0;
+
+      function flashHint(text) {
+        clearTimeout(flashTimer);
+        flashMessage = text;
+        hint.textContent = text;
+        flashTimer = setTimeout(() => {
+          flashMessage = "";
+          if (hint.isConnected) drawHint();
+        }, 4000);
+      }
+
+      function drawHint() {
+        if (flashMessage) {
+          hint.textContent = flashMessage;
+          return;
+        }
+        const glossary = settings.glossary || [];
+        hint.textContent = glossary.length + " / 80 · 同名术语会更新译法。";
+      }
+
       const save = (glossary) => {
         settings = { ...settings, glossary };
         options.onChange?.({ glossary });
         draw();
       };
+
       function draw() {
         terms.replaceChildren();
         const glossary = settings.glossary || [];
-        hint.textContent = glossary.length + " / 80 · 保存在当前浏览器。同名术语会更新译法。";
-        for (const term of glossary) {
+        drawHint();
+        const q = filterInput.value.trim().toLowerCase();
+        filterBar.hidden = glossary.length <= 5 && !q;
+        const visible = q
+          ? glossary.filter((item) => item.source.toLowerCase().includes(q) || item.target.toLowerCase().includes(q))
+          : glossary;
+        for (const term of visible) {
           const row = el("div", "ty-term");
           const edit = button(term.source + " → " + term.target, "ty-term-edit", () => {
             source.value = term.source;
             target.value = term.target;
             target.focus();
           });
-          const remove = button("", "ty-icon", () => save(settings.glossary.filter((item) => item.source !== term.source)), "x");
+          const remove = button("", "ty-icon", () => {
+            save(settings.glossary.filter((item) => item.source.toLowerCase() !== term.source.toLowerCase()));
+            flashHint(`已移除「${term.source}」。`);
+          }, "x");
           remove.setAttribute("aria-label", "移除 " + term.source);
           row.append(edit, remove);
           terms.append(row);
         }
-        if (!glossary.length) terms.append(el("p", "ty-empty", "例如把 GPU 译成“显卡”，后续翻译会沿用这个译法。"));
+        if (!glossary.length) {
+          terms.append(el("p", "ty-empty", "例如把 GPU 译成“显卡”，后续翻译会沿用这个译法。"));
+        } else if (!visible.length) {
+          terms.append(el("p", "ty-empty", "没有找到匹配的术语"));
+        }
       }
+
+      filterInput.addEventListener("input", draw);
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const row = { source: source.value.trim(), target: target.value.trim() };
         if (!row.source || !row.target) return;
+        const existed = settings.glossary.some((term) => term.source.toLowerCase() === row.source.toLowerCase());
         const glossary = settings.glossary.filter((term) => term.source.toLowerCase() !== row.source.toLowerCase());
-        if (glossary.length >= 80) { hint.textContent = "已达到 80 条上限，请先移除不再使用的术语。"; return; }
+        if (glossary.length >= 80) {
+          flashHint("已达到 80 条上限，请先移除不再使用的术语。");
+          return;
+        }
         save([row, ...glossary]);
+        flashHint(existed ? `已更新「${row.source}」→「${row.target}」。` : `已保存「${row.source}」→「${row.target}」。`);
         source.value = "";
         target.value = "";
         source.focus();
       });
-      list.append(form, hint, terms);
+      list.append(form, metaRow, bulkBox, filterBar, terms);
       draw();
       source.focus({ preventScroll: true });
     }

@@ -7,22 +7,30 @@ let modelPromise = null;
 
 function tokenizer() {
   if (!tokenizerPromise) {
-    tokenizerPromise = new Promise((resolve, reject) => {
+    const task = new Promise((resolve, reject) => {
       kuromoji.builder({ dicPath: "/lib/kuromoji/dict" }).build((error, built) => {
         if (error) reject(error);
         else resolve(built);
       });
+    }).catch((error) => {
+      if (tokenizerPromise === task) tokenizerPromise = null;
+      throw error;
     });
+    tokenizerPromise = task;
   }
   return tokenizerPromise;
 }
 
 function model() {
   if (!modelPromise) {
-    modelPromise = KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+    const task = KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
       dtype: "q8",
       device: "wasm",
+    }).catch((error) => {
+      if (modelPromise === task) modelPromise = null;
+      throw error;
     });
+    modelPromise = task;
   }
   return modelPromise;
 }
