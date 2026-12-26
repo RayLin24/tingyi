@@ -36,8 +36,10 @@ async function waitWorker(ctx) {
 }
 
 async function run() {
+  const headless = process.env.TY_HEADLESS === "1";
   const ctx = await chromium.launchPersistentContext("", {
-    headless: process.env.TY_HEADLESS === "1",
+    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : headless ? { channel: "chromium" } : {}),
+    headless,
     locale: "zh-CN",
     viewport: { width: 1150, height: 730 },
     acceptDownloads: true,
@@ -134,8 +136,13 @@ async function run() {
     await page.locator(".ty-overlay").waitFor();
     await page.screenshot({ path: path.join(artifacts, "local-player.png") });
 
+    await worker.evaluate(() => chrome.storage.session.set({
+      tingyiNotes: { title: "测试笔记", markdown: "# 测试笔记\n\n## 概要\n\n这是验证笔记内容。" },
+    }));
     const notes = await ctx.newPage();
+    notes.on("pageerror", (err) => errors.push(err.message));
     await notes.goto(worker.url().replace("background.js", "local/notes.html"));
+    await notes.locator("#doc").filter({ hasText: "这是验证笔记内容。" }).waitFor();
     await notes.screenshot({ path: path.join(artifacts, "notes-page.png") });
 
     assert.deepEqual(errors, []);

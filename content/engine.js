@@ -126,16 +126,25 @@
         return { rows, index: current >= 0 ? current : Math.min(rows.length - 1, root.TingyiSegment.nextIndex(rows, time)) };
       },
       exportSubs: (mode) => {
-        const rows = state.mode === "captions" || state.mode === "asr" ? state.segments : [];
+        const rawRows = state.mode === "captions" || state.mode === "asr" ? state.segments : [];
+        const targetLang = state.settings?.targetLang;
+        const rows = state.skipTranslation
+          ? rawRows.map((seg) => ({
+            ...seg,
+            translated: seg.correction || seg.translated || root.TingyiDubbing.publishedText(seg.text, targetLang),
+          }))
+          : rawRows;
         const content = root.TingyiSubs.formatSrt(rows, mode);
         if (!content) {
           ui.setStatus("当前没有可导出的字幕", "error");
           return;
         }
+        const untranslated = !state.skipTranslation && mode !== "original"
+          && rows.some((seg) => !seg.correction && !seg.translated);
         const label = mode === "translation" ? "译文字幕" : "双语字幕";
         const filename = root.TingyiNotes.safeFilename(adapter.title?.() || document.title, label, "srt");
         downloadBlob(filename, new Blob([content], { type: "application/x-subrip;charset=utf-8" }));
-        ui.setStatus(`已导出${label} (.srt)`, "info");
+        ui.setStatus(untranslated ? `已导出${label} (.srt，未播放句保留原文)` : `已导出${label} (.srt)`, "info");
       },
       readLine: async (row) => {
         const index = state.segments.indexOf(row);
@@ -204,12 +213,30 @@
 
     function mountEl() {
       const video = adapter.video?.();
-      const mounted = adapter.mount?.(video) || video?.parentElement || document.body;
+      let mounted = adapter.mount?.(video) || video?.parentElement || document.body;
+      const fs = document.fullscreenElement;
+      if (fs && fs !== video && (!video || fs.contains(video)) && !fs.contains(mounted)) {
+        mounted = fs;
+      }
       if (mounted && mounted !== document.body && mounted !== document.documentElement) {
         const position = getComputedStyle(mounted).position;
         if (position === "static") mounted.style.position = "relative";
       }
       return mounted || document.body;
+    }
+
+    function containingBox(rootEl) {
+      if (rootEl === document.body && getComputedStyle(rootEl).position === "static") {
+        return {
+          left: -scrollX,
+          top: -scrollY,
+          right: innerWidth - scrollX,
+          bottom: innerHeight - scrollY,
+          width: innerWidth,
+          height: innerHeight,
+        };
+      }
+      return rootEl.getBoundingClientRect();
     }
 
     function placeOverlays() {
@@ -219,7 +246,7 @@
       if (badge.parentElement !== rootEl) rootEl.append(badge);
       const video = adapter.video?.();
       const videoBox = video?.getBoundingClientRect();
-      const rootBox = rootEl.getBoundingClientRect();
+      const rootBox = containingBox(rootEl);
       const reel = video && adapter.reelInsets?.(video, videoBox);
       const host = adapter.controls?.();
       if (host) {
@@ -413,8 +440,12 @@
         boot();
         return;
       }
-      const index = video ? root.TingyiSegment.indexAt(state.segments, video.currentTime) : 0;
-      const at = index < 0 ? 0 : index;
+      const time = video?.currentTime || 0;
+      const index = video ? root.TingyiSegment.indexAt(state.segments, time) : 0;
+      const at = index >= 0
+        ? index
+        : Math.max(0, Math.min(state.segments.length - 1, root.TingyiSegment.nextIndex(state.segments, time)));
+      if (state.finished >= at) state.finished = at - 1;
       const entry = state.cache.get(at);
       if (entry) {
         entry.retryAt = 0;
@@ -494,7 +525,9 @@
         return;
       }
       hideNativeCaptions();
-      let translated = segment?.translated || "";
+      let translated = segment?.correction || segment?.translated
+        || (state.skipTranslation && segment?.text ? root.TingyiDubbing.publishedText(segment.text, state.settings?.targetLang) : "")
+        || "";
       let source = segment?.original || (state.skipTranslation && translated ? translated : segment?.text) || partial || "";
       let original = segment?.original ? { text: source } : segment;
       if (translated && source && source !== translated && mode !== "original" && state.mode === "captions"
@@ -504,7 +537,7 @@
         const duration = state.bound?.duration;
         const pageKey = [mode, source, translated, size, width, duration].join("\n");
         if (state.pages?.row !== segment || state.pages.key !== pageKey) {
-          const content = { ...segment, text: source, words: original?.words };
+          const content = { ...segment, text: source, translated, words: original?.words };
           const frames = root.TingyiSegment.subtitleFrames(content, width, size, duration, mode === "bilingual");
           state.pages = { row: segment, key: pageKey, frames };
         }
@@ -628,7 +661,7 @@
       if (!video) return;
       if (root.TingyiASR.setDuck(video, state.savedVolume)) return;
       const expected = state.savedVolume * originalRatio();
-      if (Math.abs(video.volume - expected) < 0.08) {
+      if (Math.abs(video.volume - expected) < 0.08 && Math.abs(video.volume - state.savedVolume) > 0.001) {
         state.ignoreVolume = true;
         video.volume = state.savedVolume;
       }
@@ -1216,7 +1249,7 @@
       if (state.asr || state.mode !== "asr" || !state.settings?.enabled || state.buffering
         || video.paused || video.seeking || video.ended || adapter.isAd?.(video)) return;
       const lang = state.settings.sourceLang === "auto"
-        ? (adapter.id === "youtube" && state.settings.targetLang === "zh-CN" ? "en-US" : navigator.language || "en-US")
+        ? (adapter.id === "youtube" && state.settings.targetLang === "zh-CN" ? "en-US" : "")
         : root.TingyiLang.asrCode(state.settings.sourceLang);
       const sessionId = ++state.sessionId;
       state.asr = root.TingyiASR.start({
@@ -1237,6 +1270,7 @@
           if (Array.isArray(words) && words.length) segment.words = words;
           state.segments.push(segment);
           state.followQueue.push(segment);
+          while (state.followQueue.length > 8) state.followQueue.shift();
           drainFollow();
         },
         onSilence: (text) => setStatus(text, "error"),
@@ -1279,6 +1313,10 @@
           ensureContext();
           const buffer = await decodeAudio(await edgeSpeak(text));
           if (!active()) return;
+          if (state.ctx.state === "suspended") {
+            setStatus("点击播放器以启用声音", "info");
+            return;
+          }
           const source = state.ctx.createBufferSource();
           source.buffer = buffer;
           source.playbackRate.value = Math.min(1.45, (state.followQueue.length ? 1.3 : 1) * (video.playbackRate || 1));
@@ -1385,6 +1423,10 @@
     }
 
     function resetMedia() {
+      if (state.loadAbort) {
+        state.loadAbort.abort();
+        state.loadAbort = null;
+      }
       ui.closeSheet();
       endStartup(true);
       state.firstSentence = false;
@@ -1406,6 +1448,8 @@
       resetMedia();
       const gen = state.gen;
       const video = adapter.video?.();
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      state.loadAbort = controller;
       setStatus("正在读字幕…", "info");
       // When enabled right at the start, caption discovery itself can use
       // up the whole opening line. Share one deadline with translation/TTS.
@@ -1414,9 +1458,11 @@
       let loaded = null;
       let captionError = "";
       try {
-        loaded = video ? await adapter.loadCues(video, state.settings) : null;
+        loaded = video ? await adapter.loadCues(video, state.settings, controller?.signal) : null;
       } catch (error) {
         captionError = root.TingyiErrors?.friendly(error, "字幕读取失败") || "字幕读取失败";
+      } finally {
+        if (state.loadAbort === controller) state.loadAbort = null;
       }
       if (gen !== state.gen || key !== adapter.videoKey?.()) return;
       if (loaded?.cues?.length) {
@@ -1521,7 +1567,7 @@
       state.settings = { ...state.settings, ...patch };
       if (patch.original != null && state.ducking && state.bound) {
         const level = state.savedVolume * (Number(patch.original) / 100);
-        if (!root.TingyiASR.setDuck(state.bound, level)) {
+        if (!root.TingyiASR.setDuck(state.bound, level) && Math.abs(state.bound.volume - level) > 0.001) {
           state.ignoreVolume = true;
           state.bound.volume = level;
         }
@@ -1738,7 +1784,7 @@
           continue;
         }
         const source = segments
-          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+          .filter((segment) => segment.start >= chapter.start - 0.05 && segment.end <= chapter.end + 0.05)
           .map((segment) => segment.source)
           .filter(Boolean);
         if (!source.length) continue;
@@ -1761,7 +1807,7 @@
 
     async function chapterTranslatedLines(chapter, segments, sourceLang) {
       const rows = segments
-        .filter((segment) => segment.start >= chapter.start - 0.05 && segment.start < chapter.end + 0.05)
+        .filter((segment) => segment.start >= chapter.start - 0.05 && segment.end <= chapter.end + 0.05)
         .map((segment) => ({
           source: root.TingyiNotes.stripMarkers(segment.source),
           cached: root.TingyiNotes.stripMarkers(segment.translated || ""),
@@ -1827,12 +1873,12 @@
       const extra = summaryModelPromise
         ? await polishing
         : await Promise.race([polishing, wait(1200).then(() => "")]);
+      const target = state.settings?.targetLang || "zh-CN";
+      const canTranslate = !state.skipTranslation && !root.TingyiLang.sameLanguage(state.sourceLang || "en", target);
       if (!extra) {
         // Free path: translate every caption line in each chapter into the
         // target language, then condense. Field-only translation left English
         // titles and dropped oven/cooling details after a stiff rewrite.
-        const target = state.settings?.targetLang || "zh-CN";
-        const canTranslate = !state.skipTranslation && !root.TingyiLang.sameLanguage(state.sourceLang || "en", target);
         if (canTranslate) {
           for (const chapter of study.chapters) {
             const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
@@ -1856,7 +1902,6 @@
         return { ...study, title, markdown: root.TingyiNotes.toMarkdown(study, title) };
       }
       if (extra) {
-        const target = state.settings?.targetLang || "zh-CN";
         let summary = extra.replace(/^#+\s*/gm, "").trim().slice(0, 1200);
         if (!root.TingyiLang.sameLanguage("en", target)) {
           const bodies = summary.split("\n").map((line) => line.replace(/^- /, "").trim()).filter(Boolean);
@@ -1867,22 +1912,24 @@
         study.method = "summarizer";
       }
       let rewritten = 0;
-      for (const chapter of study.chapters) {
-        const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
-        const referent = root.TingyiNotes.referentOf(translatedLines);
-        const bullets = translatedLines
-          .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
-          .filter(Boolean);
-        if (!bullets.length) continue;
-        chapter.title = bullets[0];
-        chapter.bullets = bullets;
-        chapter.source = "translation";
-        rewritten += 1;
+      if (canTranslate) {
+        for (const chapter of study.chapters) {
+          const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
+          const referent = root.TingyiNotes.referentOf(translatedLines);
+          const bullets = translatedLines
+            .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
+            .filter(Boolean);
+          if (!bullets.length) continue;
+          chapter.title = bullets[0];
+          chapter.bullets = bullets;
+          chapter.source = "translation";
+          rewritten += 1;
+        }
       }
       if (rewritten) study.chapterMethod = "summarizer";
-      await repairEnglishChapters(study, segments);
+      if (canTranslate) await repairEnglishChapters(study, segments);
       if (study.method === "summarizer") {
-        study.overview = root.TingyiNotes.overviewFrom(study.chapters);
+        study.overview = root.TingyiNotes.overviewFrom(study.chapters) || study.modelOverview || study.overview;
         study.excerpt = "";
         root.TingyiNotes.fluentChapters(study);
       }
@@ -1909,7 +1956,10 @@
       react(previous);
     }
 
-    button.addEventListener("mouseenter", openPanel);
+    button.addEventListener("mouseenter", () => {
+      if (ui.sheet && !ui.sheet.hidden) return;
+      openPanel();
+    });
     button.addEventListener("mouseleave", scheduleClose);
     panel.addEventListener("mouseenter", () => clearTimeout(closeTimer));
     panel.addEventListener("mouseleave", scheduleClose);
@@ -1937,6 +1987,7 @@
       ui.closeSheet();
     }, events);
     document.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape" && (!panel.hidden || !ui.sheet?.hidden)) {
         event.stopPropagation();
         if (!ui.dismiss?.()) closePanel();
@@ -1944,8 +1995,9 @@
       }
       if (event.key !== "D" && event.key !== "d") return;
       if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-      const tag = event.target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || event.target?.isContentEditable || !adapter.video?.()) return;
+      const target = event.composedPath?.()[0] || event.target;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable || !adapter.video?.()) return;
       event.preventDefault();
       event.stopPropagation();
       toggle();

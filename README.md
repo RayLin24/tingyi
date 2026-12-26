@@ -28,7 +28,7 @@
 - **双语字幕**：可选关闭、原文、译文或双语，支持调节字号与垂直位置；原字幕带可靠逐词时间时，当前词会高亮。
 - **自然中文**：英译简中时，「自然配音」会处理口头停顿、常见习语、术语和复合词；也可用术语表固定译法。
 - **可校对**：支持逐句对照、重听、修改译文和还原，单句修订只对本次配音生效。
-- **多站点与本地文件**：支持 YouTube、Udemy、Coursera、B 站、X、Gumroad 等站点，其他网页可按站点授权；本地视频可在「本地视频」页面播放并加载 SRT / VTT 字幕。
+- **多站点与本地文件**：支持 YouTube、Udemy、Coursera、B 站、X、Gumroad 等站点，其他网页可按站点授权；本地视频可在「本地视频」页面拖放或选择播放，并加载 SRT / VTT / ASS 字幕。
 - **无需构建**：克隆或解压后直接以「加载已解压的扩展程序」方式安装。
 
 ## 效果预览
@@ -60,7 +60,7 @@
 - **固定译法**：打开「术语表」，填入原文和固定译法，例如将 `GPU` 译成“显卡”。最多保存 80 条。手动术语优先于自动术语。视频自带的目标语言字幕直接使用，可逐句校对。
 - **选翻译方式**：「自然配音」会在英译简中时处理口头停顿、常见习语、术语和复合词。「原句翻译」保留原句表达，两种方式都使用手动术语表。
 - **做笔记**：有至少 5 分钟字幕时，可从播放器工具中打开「章节速览」或「学习笔记」，支持跳转、Markdown、Word 和 PDF。笔记质量受原字幕和本机能力影响。
-- **其他视频**：支持 Udemy、Coursera、B 站、X、Gumroad 等站点。其他网页可在工具栏弹窗里按站点授权。跨站嵌入的播放器可能需要给所在域名单独授权。本地文件可从「本地视频」打开，支持另选 SRT 或 VTT 字幕。
+- **其他视频**：支持 Udemy、Coursera、B 站、X、Gumroad 等站点。其他网页可在工具栏弹窗里按站点授权。跨站嵌入的播放器可能需要给所在域名单独授权。本地文件可从「本地视频」打开，支持拖放和另选 SRT / VTT / ASS 字幕。
 
 ## 快速安装
 
@@ -85,7 +85,7 @@
 4. 把鼠标移到声波按钮上，在播放器小面板中调整语言、音色、音量和字幕模式。点「字幕」一行最右侧的调节图标，可展开字号和位置。视频自带的硬字幕挡住译文时，可以把字幕位置调高。
 5. 再次按 `Shift + D`、点声波按钮或关闭面板顶部的配音开关，原声音量和网站字幕会恢复。右上角的 × 只收起面板。
 
-YouTube 观看页、Shorts、直播页和 `/embed/` 嵌入播放器都可以提取视频并开启听译。嵌入页上的浮动按钮会避开右下角 “Watch on YouTube” 和底部控制栏。若页面读不到视频 ID，会给出中文提示，而不会没有反应。
+YouTube 观看页、Shorts、`/live/` 直播回放页和 `/embed/` 嵌入播放器都可以提取视频并开启听译（实时直播本身暂不支持）。嵌入页上的浮动按钮会避开右下角 “Watch on YouTube” 和底部控制栏。若页面读不到视频 ID，会给出中文提示，而不会没有反应。
 
 在 Udemy、Coursera、B 站、X、Gumroad 等站点上用法相同。其他网站首次使用时，在弹窗里点击「允许访问并配音」授权当前站点。网络失败时，状态徽章显示中文原因，旁边保留「重试」。
 
@@ -104,8 +104,8 @@ YouTube 观看页、Shorts、直播页和 `/embed/` 嵌入播放器都可以提�
 ### 本地播放器
 
 1. 在弹窗右上角点击「本地视频」，打开本地播放器页面。
-2. 在「视频」处选择本机的视频或音频文件。
-3. 在「字幕」处选择对应的 SRT 或 VTT 字幕（可选；没有字幕时会尝试识别声音）。
+2. 在「视频」处选择或拖入本机的视频或音频文件。
+3. 在「字幕」处选择或拖入对应的 SRT、VTT 或 ASS/SSA 字幕（可选；没有字幕时会尝试识别声音）。
 4. 按 `Shift + D` 或使用播放器下方的声波按钮开启配音和双语字幕。
 
 文件只在这台浏览器里播放，不会上传。
@@ -147,32 +147,36 @@ YouTube 观看页、Shorts、直播页和 `/embed/` 嵌入播放器都可以提�
 扩展本身无需 Node 或 Playwright，以下为开发者验证命令，在源码目录运行：
 
 ```powershell
+npm run check
 npm test
 npm run pack
 node --test test/*.test.mjs
-node test/sprint-e2e.cjs
+npm run smoke
+npm run e2e
+npm run sprint-e2e
 node test/captions-live.mjs
-node test/browser-smoke.cjs
 node test/browser-smoke.cjs --voice
 node test/quality-check.cjs
 ```
 
 | 命令 | 条件与内容 |
 | --- | --- |
+| `npm run check` | 校验 `manifest.json`、`rules.json`、引用资源、`GENERIC_FILES` 对齐及全部脚本语法。 |
 | `node --test test/dubbing.test.mjs test/youtube.test.mjs test/segment.test.mjs` | 本地固定输入，覆盖空字幕、限流、断句、术语、数字、异步结果错位和错误回退。 |
-| `npm test` | 离线单测，含叠字清洗、专名记忆、音色降级和设置导入导出。 |
-| `npm run pack` | 校验 `manifest.json` 并生成 `dist/tingyi-<version>.zip`，不含测试和文档。 |
-| `node test/sprint-e2e.cjs` | 在真实 Chrome 中加载扩展，检查弹窗导入导出、日语音色列表、失败重试和本地播放器。 |
+| `npm test` | 离线单测，含叠字清洗、专名记忆、音色降级、设置导入导出与稳定性回归。 |
+| `npm run pack` | 校验 `manifest.json` 与规则/资源并生成 `dist/tingyi-<version>.zip`，不含测试和文档。 |
+| `npm run e2e` | 在真实 Chrome 中验证 YouTube 嵌入页识别、浮动按钮避让与中文网络错误重试。 |
+| `npm run sprint-e2e` | 在真实 Chrome 中加载扩展，检查弹窗导入导出、日语音色列表、失败重试、本地播放器与笔记页。 |
 | `node --test test/*.test.mjs` | 全部回归，包含一次真实的普通话在线语音合成。 |
 | `node test/captions-live.mjs` | 请求公开视频字幕，默认视频 ID 为 `jNQXAC9IVRw`。使用生产版 YouTube 适配器。 |
 | `node test/captions-live.mjs --browser aircAruvnKk` | 使用 Playwright 和 Chromium，在真实 YouTube 页验证字幕获取与双语时间匹配。 |
-| `node test/browser-smoke.cjs` | 使用模拟 YouTube 页面、静音媒体和受控延迟测试交互与音轨，另用短于字幕的录播和轻微尾音检查末句。 |
+| `npm run smoke` | 使用模拟 YouTube 页面、静音媒体和受控延迟测试交互与音轨，另用短于字幕的录播和轻微尾音检查末句。 |
 | `node test/browser-smoke.cjs --voice` | 额外验证在线试听、可用的系统音色、中文合成、暂停、拖动、原声和字幕恢复。 |
 | `node test/quality-check.cjs` | 需要桌面 Chrome 和已安装英中语言包的独立测试配置。找不到可用语言包时跳过，不触发下载。 |
 | `node test/youtube-playback.cjs IAWyV7Njqhw --cold` | 可选的真实 YouTube 播放检查。需设置独立测试配置 `TY_TRANSLATOR_PROFILE` 和输出目录 `TY_ARTIFACTS`。使用公开录播，记录各段起止、估计出声时刻、漏读、变速、音量和播放器状态。默认不导出完整字幕。 |
 | `node test/youtube-playback.cjs f-5rcsutxZA --shorts --online --cold` | 可选的竖屏实播检查。使用临时 Chrome 配置，关闭测试环境的本机翻译，让扩展通过现有在线备用服务翻译公开字幕。仅需设置输出目录 `TY_ARTIFACTS`。 |
 
-使用 Playwright 的脚本需要本机能解析 `playwright` 包。可通过环境变量 `TY_CHROME` 指定 Chromium 可执行文件，`TY_EXTENSION_DIR` 指定扩展目录，`TY_ARTIFACTS` 指定截图目录；质量对照脚本读取 `TY_TRANSLATOR_PROFILE` 指向的独立测试配置。
+使用 Playwright 的脚本需要本机能解析 `playwright` 包。可通过环境变量 `TY_CHROME` 指定 Chromium 可执行文件，`TY_HEADLESS=1` 启用无头模式，`TY_EXTENSION_DIR` 指定扩展目录，`TY_ARTIFACTS` 指定截图目录；质量对照脚本读取 `TY_TRANSLATOR_PROFILE` 指向的独立测试配置。
 
 完整测试包含真实语音合成，字幕实测依赖网络。浏览器测试使用独立的测试配置。详见[0.3.1 实播结果与 EarDub 对照](docs/youtube-playback.md)、[0.3.0 验证记录](docs/validation.md)、[早期实验记录](docs/legacy-experiments.md)和[隐私与上架前自检](docs/privacy-and-store-checklist.md)。持续集成只跑单测和打包校验，不会上架商店。
 

@@ -36,6 +36,7 @@ function loadVideoFile(file, resetSubs = true) {
     if (resetSubs) {
       // Keep captions selected before the first media file, but never read
       // the previous recording's words over a new file.
+      subToken += 1;
       cues = null;
       subsInput.value = "";
     }
@@ -55,6 +56,7 @@ async function loadSubtitleFile(file) {
     if (token !== subToken) return;
     if (!parsed.length) {
       cues = null;
+      if (video.src) key = `local:${++revision}`;
       showHint(`未能从 ${file.name} 解析出有效字幕，请检查是否为 SRT / VTT / ASS 格式。`, "error");
       return;
     }
@@ -64,6 +66,7 @@ async function loadSubtitleFile(file) {
   } catch (error) {
     if (token !== subToken) return;
     cues = null;
+    if (video.src) key = `local:${++revision}`;
     showHint(globalThis.TingyiErrors?.friendly(error, "读取字幕文件失败，请重试。") || "读取字幕文件失败，请重试。", "error");
   }
 }
@@ -113,7 +116,12 @@ window.addEventListener("drop", async (event) => {
     showHint("暂不支持拖入该文件类型，请拖入视频/音频或 SRT / VTT / ASS 字幕。", "error");
     return;
   }
-  if (media) loadVideoFile(media, !sub);
+  if (media && sub) {
+    await loadSubtitleFile(sub);
+    loadVideoFile(media, false);
+    return;
+  }
+  if (media) loadVideoFile(media, true);
   if (sub) await loadSubtitleFile(sub);
 });
 

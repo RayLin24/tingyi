@@ -18,6 +18,18 @@
     }
   }
 
+  function readXhrBody(xhr) {
+    const type = xhr.responseType || "";
+    if (!type || type === "text") return typeof xhr.responseText === "string" ? xhr.responseText : "";
+    if (type === "json" && xhr.response != null) {
+      try { return JSON.stringify(xhr.response); } catch { return ""; }
+    }
+    if (type === "arraybuffer" && xhr.response instanceof ArrayBuffer && xhr.response.byteLength <= 1500000) {
+      try { return new TextDecoder("utf-8").decode(xhr.response); } catch { return ""; }
+    }
+    return "";
+  }
+
   const originalFetch = window.fetch;
   if (typeof originalFetch === "function") {
     window.fetch = async function (...args) {
@@ -25,8 +37,9 @@
       try {
         const input = args[0];
         const url = typeof input === "string" ? input : (input?.url || (input instanceof URL ? input.href : ""));
-        if (response?.ok && pattern.test(String(url))) {
-          response.clone().text().then((text) => consider(response.url || url, text)).catch(() => {});
+        const finalUrl = response?.url || url;
+        if (response?.ok && (pattern.test(String(url)) || pattern.test(String(finalUrl)))) {
+          response.clone().text().then((text) => consider(finalUrl, text)).catch(() => {});
         }
       } catch {
         /* Ignore bodies that cannot be cloned. */
@@ -44,17 +57,17 @@
     };
     XMLHttpRequest.prototype.send = function (...args) {
       const href = this.__tingyiUrl || "";
-      if (pattern.test(href)) {
-        this.addEventListener("load", () => {
-          try {
-            if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string") {
-              consider(this.responseURL || href, this.responseText);
-            }
-          } catch {
-            /* Binary responses have no text. */
-          }
-        }, { once: true });
-      }
+      this.addEventListener("load", () => {
+        try {
+          if (this.status < 200 || this.status >= 300) return;
+          const finalUrl = this.responseURL || href;
+          if (!pattern.test(finalUrl) && !pattern.test(href)) return;
+          const body = readXhrBody(this);
+          if (body) consider(finalUrl, body);
+        } catch {
+          /* Binary or unreadable responses are ignored. */
+        }
+      }, { once: true });
       return xhrSend.apply(this, args);
     };
   }

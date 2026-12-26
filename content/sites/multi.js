@@ -23,12 +23,16 @@
   }
 
   function hostname() {
-    return location.hostname.replace(/^www\./, "");
+    return location.hostname.replace(/^www\./, "").toLowerCase();
+  }
+
+  function hostIs(host, domain) {
+    return host === domain || host.endsWith(`.${domain}`);
   }
 
   function profile() {
     const host = hostname();
-    if (host.endsWith("udemy.com")) {
+    if (hostIs(host, "udemy.com")) {
       return {
         id: "udemy",
         controls: ["[data-purpose='video-controls'] .control-bar-right", ".vjs-control-bar", "[class*='control-bar']"],
@@ -38,7 +42,7 @@
         },
       };
     }
-    if (host.endsWith("coursera.org")) {
+    if (hostIs(host, "coursera.org")) {
       return {
         id: "coursera",
         controls: [".rc-VideoControlsContainer .vjs-control-bar", ".vjs-control-bar", "[data-testid='video-controls']"],
@@ -46,7 +50,7 @@
         key() { return location.pathname + location.search; },
       };
     }
-    if (host.endsWith("bilibili.com")) {
+    if (hostIs(host, "bilibili.com")) {
       return {
         id: "bilibili",
         controls: [".bpx-player-control-bottom-right", ".bilibili-player-video-control-bottom-right"],
@@ -54,7 +58,8 @@
         key() {
           const bvid = location.pathname.match(/BV[0-9A-Za-z]+/)?.[0] || "";
           const page = new URL(location.href).searchParams.get("p") || "1";
-          return bvid ? `${bvid}:${page}` : "";
+          if (bvid) return `${bvid}:${page}`;
+          return mainVideo() ? `${location.pathname}${location.search}` : "";
         },
       };
     }
@@ -69,7 +74,7 @@
         },
       };
     }
-    if (host.endsWith("gumroad.com")) {
+    if (hostIs(host, "gumroad.com")) {
       return {
         id: "gumroad",
         controls: [".vjs-control-bar", "[class*='controls']"],
@@ -92,12 +97,21 @@
   }
 
   function mainVideo() {
-    const nodes = [...document.querySelectorAll("video")].filter((node) => {
+    const viewW = globalThis.innerWidth || 1280;
+    const viewH = globalThis.innerHeight || 720;
+    const nodes = [...document.querySelectorAll("video")].map((node) => {
       const box = node.getBoundingClientRect();
-      return box.width >= 200 && box.height >= 120 && node.readyState >= 0;
-    });
-    nodes.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
-    return nodes[0] || null;
+      if (box.width < 200 || box.height < 120) return null;
+      const inView = box.bottom > 0 && box.top < viewH && box.right > 0 && box.left < viewW;
+      const playing = !node.paused && !node.ended && node.readyState >= 2;
+      const area = box.width * box.height;
+      return { node, inView, playing, area };
+    }).filter(Boolean);
+    nodes.sort((a, b) => (Number(b.inView && b.playing) - Number(a.inView && a.playing))
+      || (Number(b.inView) - Number(a.inView))
+      || (Number(b.playing) - Number(a.playing))
+      || (b.area - a.area));
+    return nodes[0]?.node || null;
   }
 
   function controlHost(selectors) {
@@ -155,6 +169,7 @@
     const elements = [];
     for (const element of [...video.querySelectorAll("track"), ...(video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [])]) {
       if (!element?.src || seen.has(element.src)) continue;
+      if (element.kind && !["captions", "subtitles"].includes(String(element.kind).toLowerCase())) continue;
       seen.add(element.src);
       elements.push(element);
     }
@@ -184,7 +199,8 @@
     const currentHref = location.href;
     for (let index = captured.length - 1; index >= 0; index -= 1) {
       const item = captured[index];
-      if (currentKey && item.pageKey && item.pageKey !== currentKey) continue;
+      const earlyKeyMatch = item.href === currentHref && item.pageKey === `${currentHref}::`;
+      if (currentKey && item.pageKey && item.pageKey !== currentKey && !earlyKeyMatch) continue;
       if (!currentKey && item.href && item.href !== currentHref) continue;
       const cues = TingyiSubs.parseCaptionFile(item.text);
       if (cues.length) {
@@ -272,7 +288,6 @@
   }
 
   const site = profile();
-  injectHook();
   TingyiEngine.maybeStart({
     id: site.id,
     video: mainVideo,
@@ -311,6 +326,6 @@
     onEnded() {
       if (site.next?.length) clickNext(site.next);
     },
-    injectHooks() {},
+    injectHooks: injectHook,
   });
 })();

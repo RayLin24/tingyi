@@ -51,7 +51,8 @@ const groups = [
 
 async function run() {
   const ctx = await chromium.launchPersistentContext(process.env.TY_TRANSLATOR_PROFILE || "", {
-    channel: "chrome", locale: "zh-CN", headless: true,
+    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : { channel: "chrome" }),
+    locale: "zh-CN", headless: true,
     ignoreDefaultArgs: ["--disable-component-update", "--disable-background-networking"],
   });
   try {

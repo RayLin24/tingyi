@@ -329,9 +329,16 @@
       return;
     }
     if (triggerInFlight) {
-      await triggerInFlight;
-      window.postMessage({ source: "tingyi", type: "trigger-result", ok: true, ...snapshotFor(id) }, postOrigin());
-      return;
+      if (triggerInFlight.id === id) {
+        const ok = await triggerInFlight.promise.catch(() => false);
+        window.postMessage({ source: "tingyi", type: "trigger-result", ok: Boolean(ok), ...snapshotFor(id) }, postOrigin());
+        return;
+      }
+      await triggerInFlight.promise.catch(() => false);
+      if (id !== videoId()) {
+        window.postMessage({ source: "tingyi", type: "trigger-result", videoId: id, ok: false }, postOrigin());
+        return;
+      }
     }
     const run = (async () => {
       const player = playerEl();
@@ -360,6 +367,7 @@
           if (hadActive && sameTrackObject(prevTrack, target)) {
             safeCall(() => player.setOption("captions", "track", {}));
             await new Promise((resolve) => setTimeout(resolve, 60));
+            if (videoId() !== id) return false;
           }
           changedTrack = true;
           safeCall(() => player.setOption("captions", "track", target));
@@ -386,12 +394,13 @@
         }
       }
     })();
-    triggerInFlight = run;
+    const inflight = { id, promise: run };
+    triggerInFlight = inflight;
     let ok = false;
     try {
       ok = await run;
     } finally {
-      triggerInFlight = null;
+      if (triggerInFlight === inflight) triggerInFlight = null;
     }
     window.postMessage({
       source: "tingyi",

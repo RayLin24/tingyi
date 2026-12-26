@@ -43,17 +43,47 @@ function modelFor(language) {
   return "Xenova/whisper-small";
 }
 
+let inferChain = Promise.resolve();
+
+function withInferLock(task) {
+  const run = inferChain.then(task, task);
+  inferChain = run.catch(() => {});
+  return run;
+}
+
+function disposeQuiet(instance) {
+  try {
+    const result = instance?.dispose?.();
+    if (result && typeof result.catch === "function") result.catch(() => {});
+  } catch { /* already disposed */ }
+}
+
+function decodePcm(base64) {
+  if (typeof base64 !== "string" || !base64) throw new Error("无效的音频数据");
+  const binary = atob(base64);
+  if (!binary.length || binary.length % 4 !== 0) throw new Error("无效的音频数据");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Float32Array(bytes.buffer);
+}
+
 function load(language) {
   const model = modelFor(language);
   if (transcriber && currentModel === model) return Promise.resolve(transcriber);
   if (!loading || currentModel !== model) {
+    const previous = transcriber;
     currentModel = model;
     transcriber = null;
+    if (previous) disposeQuiet(previous);
     const task = pipeline("automatic-speech-recognition", model, {
       quantized: true,
     }).then((loaded) => {
-      if (currentModel === model) transcriber = loaded;
-      return loaded;
+      if (currentModel === model) {
+        transcriber = loaded;
+        return loaded;
+      }
+      disposeQuiet(loaded);
+      return loading || loaded;
     }, (error) => {
       if (loading === task) loading = null;
       throw error;
@@ -65,22 +95,24 @@ function load(language) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "asr-offscreen") return undefined;
-  const binary = atob(message.audio || "");
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const samples = new Float32Array(bytes.buffer);
-  const language = whisperLanguage(message.language);
-  const options = { task: "transcribe", return_timestamps: false };
-  if (language) options.language = language;
-  // whisper-small with one beam hears 正午; five beams on that model collapsed.
-  // English stays on whisper-base, which already matches the spoken line.
-  // Word-level timestamps stay off. On Xenova/whisper-base quantized, a 2.33s
-  // clip with return_timestamps "word" ran for about 79 minutes and returned
-  // one wrong token past the end of the audio. Segment timestamps repeated
-  // one word for about two minutes. Chunks are still copied when a result
-  // actually includes them.
-  load(language)
-    .then((model) => model(samples, options))
+  Promise.resolve()
+    .then(async () => {
+      const samples = decodePcm(message.audio);
+      const language = whisperLanguage(message.language);
+      const options = { task: "transcribe", return_timestamps: false };
+      if (language) options.language = language;
+      // whisper-small with one beam hears 正午; five beams on that model collapsed.
+      // English stays on whisper-base, which already matches the spoken line.
+      // Word-level timestamps stay off. On Xenova/whisper-base quantized, a 2.33s
+      // clip with return_timestamps "word" ran for about 79 minutes and returned
+      // one wrong token past the end of the audio. Segment timestamps repeated
+      // one word for about two minutes. Chunks are still copied when a result
+      // actually includes them.
+      return withInferLock(async () => {
+        const model = await load(language);
+        return model(samples, options);
+      });
+    })
     .then((result) => {
       const words = (Array.isArray(result?.chunks) ? result.chunks : []).map((chunk) => {
         const span = Array.isArray(chunk?.timestamp) ? chunk.timestamp : [];

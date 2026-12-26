@@ -267,12 +267,35 @@
     return list;
   }
 
-  async function loadTracks(videoId) {
+  function ytOrigin() {
     try {
-      const response = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+      const url = new URL(location.href);
+      if (url.protocol === "https:" && /(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(url.hostname)) {
+        return url.origin;
+      }
+    } catch { /* fall back to www.youtube.com */ }
+    return "https://www.youtube.com";
+  }
+
+  function timedSignal(ms, externalSignal) {
+    const timeout = AbortSignal.timeout(ms);
+    if (!externalSignal) return timeout;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([timeout, externalSignal]);
+    return externalSignal.aborted ? externalSignal : timeout;
+  }
+
+  function isAborted(videoId, signal) {
+    return Boolean(signal?.aborted || (videoId && currentVideoId() !== videoId));
+  }
+
+  async function loadTracks(videoId, signal) {
+    const origin = ytOrigin();
+    if (isAborted(videoId, signal)) return { tracks: [], pageMessage: null };
+    try {
+      const response = await fetch(`${origin}/youtubei/v1/player?prettyPrint=false`, {
         method: "POST",
         credentials: "include",
-        signal: AbortSignal.timeout(4500),
+        signal: timedSignal(4500, signal),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           context: {
@@ -297,8 +320,10 @@
     } catch {
       /* The web player URL is often empty. Fall through to the page. */
     }
+    if (isAborted(videoId, signal)) return { tracks: [], pageMessage: null };
     let lastMessage = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (isAborted(videoId, signal)) return { tracks: [], pageMessage: lastMessage };
       const message = await requestTracks();
       if (message?.videoId === videoId) {
         lastMessage = message;
@@ -306,12 +331,17 @@
         const captured = tracksFromCaptured(videoId);
         if (captured.length) return { tracks: captured, pageMessage: message };
       }
+      if (isAborted(videoId, signal)) return { tracks: [], pageMessage: lastMessage };
       await new Promise((resolve) => setTimeout(resolve, 350));
     }
+    if (isAborted(videoId, signal)) return { tracks: [], pageMessage: lastMessage };
+    if (/youtube-nocookie\.com$/i.test(new URL(origin).hostname)) {
+      return { tracks: tracksFromCaptured(videoId), pageMessage: lastMessage };
+    }
     try {
-      const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`, {
+      const response = await fetch(`${origin}/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`, {
         credentials: "include",
-        signal: AbortSignal.timeout(5000),
+        signal: timedSignal(5000, signal),
       });
       const html = await response.text();
       const player = TingyiCaptions.extractAssigned(html, "ytInitialPlayerResponse");
@@ -322,22 +352,27 @@
   }
 
   function resolveTrackUrl(track, videoId) {
-    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl);
+    const origin = ytOrigin();
+    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl, origin);
     if (!meta) return "";
     if (!meta.pot) {
       const signed = findSignedResourceUrl(videoId, track);
       if (signed) return signed;
     }
     const authParams = capturedByVideo.get(videoId)?.authParams;
-    return TingyiCaptions.applyAuthParams(track.baseUrl, authParams);
+    return TingyiCaptions.applyAuthParams(track.baseUrl, authParams, origin);
   }
 
-  async function fetchTimedText(fetchUrl) {
+  async function fetchTimedText(fetchUrl, signal) {
     try {
-      const url = new URL(fetchUrl);
+      if (signal?.aborted) return null;
+      const origin = ytOrigin();
+      const url = new URL(fetchUrl, origin);
       if (url.protocol !== "https:" || !/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(url.hostname)
         || !/^\/(?:api\/)?timedtext\/?$/.test(url.pathname)) return null;
-      const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(5000) });
+      const sameOrigin = new URL(origin);
+      if (url.hostname !== sameOrigin.hostname) url.hostname = sameOrigin.hostname;
+      const response = await fetch(url, { credentials: "include", signal: timedSignal(5000, signal) });
       if (response.status === 429) captionRetryAt = Date.now() + Math.max(60, Number(response.headers.get("Retry-After")) || 0) * 1000;
       if (!response.ok) return null;
       const raw = await response.text();
@@ -348,8 +383,9 @@
     }
   }
 
-  async function readTrack(track, videoId, pending) {
-    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl);
+  async function readTrack(track, videoId, pending, signal) {
+    if (isAborted(videoId, signal)) return null;
+    const meta = TingyiCaptions.extractTimedTextMeta(track?.baseUrl, ytOrigin());
     if (!meta) return null;
     const captured = findCapturedCues(videoId, track);
     if (captured?.length) return captured;
@@ -357,10 +393,10 @@
     const fetchUrl = resolveTrackUrl(track, videoId);
     if (!fetchUrl) return null;
     if (pending) {
-      if (!pending.has(fetchUrl)) pending.set(fetchUrl, fetchTimedText(fetchUrl));
+      if (!pending.has(fetchUrl)) pending.set(fetchUrl, fetchTimedText(fetchUrl, signal));
       return pending.get(fetchUrl);
     }
-    return fetchTimedText(fetchUrl);
+    return fetchTimedText(fetchUrl, signal);
   }
 
   async function loadCaptionPair(tracks, settings, fetchTrack) {
@@ -398,13 +434,14 @@
     return null;
   }
 
-  async function cuesFromVideo(video, settings) {
-    if (!video) return null;
+  async function cuesFromVideo(video, settings, signal) {
+    if (!video || signal?.aborted) return null;
     const disabled = [...(video.textTracks || [])].filter((track) =>
       track.mode === "disabled" && ["captions", "subtitles"].includes(track.kind));
     try {
       disabled.forEach((track) => { track.mode = "hidden"; });
       if (disabled.length) await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (signal?.aborted) return null;
       const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
       if (found?.cues?.length) return found;
     } finally {
@@ -412,9 +449,11 @@
     }
     const elements = [...video.querySelectorAll("track")];
     for (const element of elements) {
+      if (signal?.aborted) return null;
       if (!element.src) continue;
+      if (element.kind && !["captions", "subtitles"].includes(String(element.kind).toLowerCase())) continue;
       try {
-        const response = await fetch(element.src, { signal: AbortSignal.timeout(4500) });
+        const response = await fetch(element.src, { signal: timedSignal(4500, signal) });
         if (!response.ok) continue;
         const cues = TingyiSubs.parseCaptionFile(await response.text());
         if (!cues.length) continue;
@@ -497,15 +536,17 @@
     isAd(video) {
       return Boolean(video?.closest(".ad-showing") || playerEl()?.classList.contains("ad-showing"));
     },
-    async loadCues(video, settings) {
+    async loadCues(video, settings, signal) {
       const videoId = currentVideoId();
+      if (isAborted(videoId, signal)) return null;
       if (videoId && Date.now() >= captionRetryAt) {
         try {
           const key = [videoId, settings.sourceLang, settings.targetLang].join("|");
           if (latest?.key === key && latest.until > Date.now()) return latest.value;
           const pending = new Map();
-          const fetchTrack = (track) => readTrack(track, videoId, pending);
-          const initial = await loadTracks(videoId);
+          const fetchTrack = (track) => readTrack(track, videoId, pending, signal);
+          const initial = await loadTracks(videoId, signal);
+          if (isAborted(videoId, signal)) return null;
           let tracks = initial.tracks || [];
           let pageMessage = initial.pageMessage || null;
           if (!tracks.length) tracks = tracksFromCaptured(videoId);
@@ -513,11 +554,12 @@
           // The page can expose a different valid URL, intercepted timedtext
           // body, or PO token after a navigation or pre-roll. Do not retry
           // the identical empty URL or a rate limit.
-          if (!loaded && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
+          if (!loaded && !isAborted(videoId, signal) && Date.now() >= captionRetryAt) {
             if (!pageMessage) {
               const message = await requestTracks();
               if (message?.videoId === videoId) pageMessage = message;
             }
+            if (isAborted(videoId, signal)) return null;
             const nextTracks = pageMessage?.tracks?.length
               ? pageMessage.tracks
               : (tracks.length ? tracks : tracksFromCaptured(videoId));
@@ -529,10 +571,10 @@
           // When direct timedtext requests return empty 200 without a PO token
           // and CC was off, ask YouTube's own player to load the track briefly,
           // capture its authenticated response/token, and restore CC state.
-          if (!loaded && pageMessage?.canTrigger && currentVideoId() === videoId && Date.now() >= captionRetryAt) {
+          if (!loaded && pageMessage?.canTrigger && !isAborted(videoId, signal) && Date.now() >= captionRetryAt) {
             const preferred = TingyiCaptions.rankTracks(tracks, settings.targetLang, settings.sourceLang)[0] || null;
             const triggered = await triggerPlayerCaptions(videoId, preferred);
-            if (triggered?.videoId === videoId) {
+            if (!isAborted(videoId, signal) && triggered?.videoId === videoId) {
               const nextTracks = triggered.tracks?.length
                 ? triggered.tracks
                 : (tracks.length ? tracks : tracksFromCaptured(videoId));
@@ -542,14 +584,15 @@
             }
           }
           if (loaded) {
-            if (currentVideoId() === videoId) latest = { key, value: loaded, until: Date.now() + 120000 };
+            if (!isAborted(videoId, signal)) latest = { key, value: loaded, until: Date.now() + 120000 };
             return loaded;
           }
         } catch {
           /* The caption API can be blocked. A track on the player is the fallback. */
         }
       }
-      const fallback = await cuesFromVideo(video, settings);
+      if (isAborted(videoId, signal)) return null;
+      const fallback = await cuesFromVideo(video, settings, signal);
       if (fallback) return fallback;
       if (videoId && Date.now() < captionRetryAt) {
         throw new Error("YouTube 字幕接口限流，已保留原声");

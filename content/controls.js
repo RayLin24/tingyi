@@ -316,9 +316,16 @@
       list.querySelector('[aria-pressed="true"]')?.focus();
     }
 
+    let previewCtx = null;
+    let previewSource = null;
+
     function stopPreview() {
       previewId++;
       if (audio) { audio.pause(); audio = null; }
+      if (previewSource) {
+        try { previewSource.onended = null; previewSource.stop(); } catch { /* already stopped */ }
+        previewSource = null;
+      }
       if (playingSystem) chrome.runtime.sendMessage({ type: "system-tts-stop" }).catch(() => {});
       playingSystem = false;
       if (previewButton) {
@@ -327,6 +334,30 @@
         previewButton.setAttribute("aria-label", previewButton.title || "试听音色");
         previewButton = null;
       }
+    }
+
+    async function playPreviewBuffer(base64, id) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) throw new Error("no AudioContext");
+      if (!previewCtx || previewCtx.state === "closed") previewCtx = new Ctx();
+      if (previewCtx.state === "suspended") await previewCtx.resume();
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const decoded = await previewCtx.decodeAudioData(bytes.buffer.slice(0));
+      if (id !== previewId) return;
+      const source = previewCtx.createBufferSource();
+      const gain = previewCtx.createGain();
+      gain.gain.value = 0.85;
+      source.buffer = decoded;
+      source.connect(gain);
+      gain.connect(previewCtx.destination);
+      source.onended = () => {
+        if (previewSource === source) previewSource = null;
+        if (id === previewId) stopPreview();
+      };
+      previewSource = source;
+      source.start();
     }
 
     async function previewVoice(control = audition, selected = settings.voice, locale = settings.targetLang) {
@@ -377,11 +408,20 @@
           if (id !== previewId) return;
           if (!res?.ok || !res.audio) return fail();
           const format = selected.startsWith("kokoro:") ? "wav" : "mpeg";
-          audio = new Audio("data:audio/" + format + ";base64," + res.audio);
-          audio.volume = 0.85;
-          audio.onended = () => { if (id === previewId) stopPreview(); };
-          audio.onerror = fail;
-          await audio.play();
+          try {
+            audio = new Audio("data:audio/" + format + ";base64," + res.audio);
+            audio.volume = 0.85;
+            audio.onended = () => { if (id === previewId) stopPreview(); };
+            audio.onerror = () => {
+              if (id !== previewId) return;
+              audio = null;
+              playPreviewBuffer(res.audio, id).catch(fail);
+            };
+            await audio.play();
+          } catch {
+            if (audio) { audio.pause(); audio = null; }
+            await playPreviewBuffer(res.audio, id);
+          }
         }
         if (id !== previewId) return;
         control.dataset.playing = "playing";

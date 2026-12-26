@@ -240,8 +240,28 @@ export function collectReferencedFiles(root) {
     for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
       const target = match[1].trim();
       if (!target || /^(?:https?:|data:|chrome-extension:|#)/i.test(target)) continue;
-      add(posix.normalize(posix.join(baseDir, target)));
+      const resolved = posix.normalize(posix.join(baseDir, target));
+      add(resolved);
+      if (/\.m?js$/i.test(resolved)) {
+        const jsFull = join(root, resolved);
+        if (existsSync(jsFull)) {
+          const jsSrc = readFileSync(jsFull, "utf8");
+          const jsDir = posix.dirname(resolved);
+          for (const imp of jsSrc.matchAll(/\bimport\s+(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']/g)) {
+            add(posix.normalize(posix.join(jsDir, imp[1])));
+          }
+        }
+      }
     }
+  }
+
+  for (const runtimeAsset of [
+    "lib/vendor/ort-wasm-simd.wasm",
+    "lib/kokoro/ort-wasm-simd-threaded.jsep.mjs",
+    "lib/kokoro/ort-wasm-simd-threaded.jsep.wasm",
+    "lib/kuromoji/dict/base.dat.gz",
+  ]) {
+    add(runtimeAsset);
   }
 
   return [...refs].sort();
@@ -259,6 +279,23 @@ export function validateExtensionFiles(root) {
   if (!manifest.background?.service_worker) errors.push("manifest 缺少 background.service_worker");
   if (pkg?.version && pkg.version !== manifest.version) {
     errors.push(`package.json (${pkg.version}) 与 manifest.json (${manifest.version}) 版本号不一致`);
+  }
+
+  for (const rule of manifest.declarative_net_request?.rule_resources || []) {
+    const rulePath = join(root, rule.path || "");
+    if (!existsSync(rulePath)) {
+      errors.push("declarative_net_request 规则文件缺失: " + rule.path);
+      continue;
+    }
+    try {
+      const parsedRules = JSON.parse(readFileSync(rulePath, "utf8"));
+      if (!Array.isArray(parsedRules) || !parsedRules.length
+        || parsedRules.some((item) => !item || typeof item.id !== "number" || !item.action || !item.condition)) {
+        errors.push("规则文件格式无效: " + rule.path);
+      }
+    } catch (error) {
+      errors.push(`规则文件 JSON 解析失败 (${rule.path}): ${error.message}`);
+    }
   }
 
   const referenced = collectReferencedFiles(root);
@@ -280,7 +317,10 @@ export function packExtension(root) {
   for (const name of INCLUDE_ROOTS) {
     const from = join(root, name);
     if (!existsSync(from)) throw new Error("打包缺少目录或文件: " + name);
-    cpSync(from, join(stage, name), { recursive: true });
+    cpSync(from, join(stage, name), {
+      recursive: true,
+      filter: (src) => !/(?:^|[\\/])(?:\.DS_Store|Thumbs\.db|.*\.log|.*\.bak)$/i.test(src),
+    });
   }
 
   const stagedFiles = walkFiles(stage);
@@ -305,6 +345,9 @@ export function packExtension(root) {
   for (const rel of audit.referenced) {
     const expected = `tingyi/${rel}`;
     if (!entryNames.has(expected)) throw new Error("zip 缺少清单引用文件: " + expected);
+  }
+  for (const entry of parsed.entries) {
+    parsed.read(entry.name);
   }
   const roundTripped = parsed.read("tingyi/manifest.json");
   if (!roundTripped || !roundTripped.equals(readFileSync(join(root, "manifest.json")))) {

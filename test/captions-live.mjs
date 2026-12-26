@@ -9,7 +9,7 @@ const id = process.argv.slice(2).find((arg) => !arg.startsWith("--")) || "jNQXAC
 if (!/^[\w-]{11}$/.test(id)) throw new Error("Expected a YouTube video ID");
 const url = "https://www.youtube.com/watch?v=" + id;
 const source = (file) => readFileSync(new URL("../" + file, import.meta.url), "utf8");
-const scripts = ["catalog", "languages", "subs", "captions", "segment"]
+const scripts = ["catalog", "languages", "youtube-url", "subs", "captions", "segment"]
   .map((lib) => source("lib/" + lib + ".js")).join("\n");
 const adapter = source("content/sites/youtube.js");
 
@@ -54,7 +54,7 @@ async function directCheck() {
     window.dispatchEvent(event);
   };
   const context = {
-    location: { href: url }, window, document: { querySelector: () => null },
+    location: { href: url, pathname: "/watch" }, window, document: { querySelector: () => null },
     URL, setTimeout, clearTimeout, AbortSignal,
     fetch: async (...args) => {
       try {

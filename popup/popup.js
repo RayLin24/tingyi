@@ -75,7 +75,7 @@ async function prepare() {
     const status = !plan.blocked && !needsRequest
       ? await chrome.tabs.sendMessage(tab.id, { type: "tingyi-status" }).catch(() => null) : null;
     if (gen !== generation) return;
-    prepared = { tab, ...plan, needsRequest, enabled: Boolean(status?.enabled) };
+    prepared = { tab, ...plan, needsRequest, injected: Boolean(status?.ok), enabled: Boolean(status?.enabled) };
     if (plan.blocked) {
       ui.setStatus(plan.restricted ? "当前页面受限" : "等待视频");
       hint(plan.restricted
@@ -108,7 +108,7 @@ async function warmPair(tabId, status) {
     await new Promise((resolve) => setTimeout(resolve, 180));
     status = await chrome.tabs.sendMessage(tabId, { type: "tingyi-status" }).catch(() => null);
   }
-  if (!status?.enabled || status.skipTranslation) return;
+  if (!status?.enabled || status.skipTranslation || (status.mode !== "captions" && status.mode !== "asr")) return;
   const automatic = status.sourceLang || "en";
   const sourceLanguage = TingyiLang.translatorCode(settings.sourceLang === "auto" ? automatic : settings.sourceLang);
   const targetLanguage = TingyiLang.translatorCode(settings.targetLang);
@@ -141,9 +141,10 @@ async function run() {
       if (!granted) { hint("未授权，听译不会访问这个网站。"); return; }
       snap.needsRequest = false;
     }
-    if (snap.optional && !snap.enabled) {
+    if (snap.optional && !snap.injected && !snap.enabled) {
       const result = await chrome.runtime.sendMessage({ type: "allow-origin", pattern: snap.pattern, tabId: snap.tab.id });
       if (!result?.ok) throw new Error("该页面无法加载听译，请刷新页面后重试。");
+      snap.injected = true;
     }
     for (let attempt = 0; attempt < 6; attempt++) {
       const response = await chrome.tabs.sendMessage(snap.tab.id, {
@@ -179,7 +180,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.tingyiVoiceHealth) {
     TingyiLang.loadVoiceHealth(changes.tingyiVoiceHealth.newValue);
-    update(settings);
+    update(TingyiSettings.normalize(settings));
   }
   if (changes[TingyiSettings.KEY]) update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
 });
@@ -193,5 +194,5 @@ Promise.all([
   chrome.storage.local.get("tingyiVoiceHealth").catch(() => ({})),
 ]).then(([loaded, stored]) => {
   TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
-  update(loaded);
+  update(TingyiSettings.normalize(loaded));
 }).finally(prepare);
