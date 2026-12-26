@@ -26,9 +26,27 @@ function scriptId(pattern) {
   return `ty${(hash >>> 0).toString(36)}`;
 }
 
-async function registerPattern(pattern) {
+const ALLOWED_ORIGIN_RE = /^https?:\/\/[^\s/*?#:@]+\/\*$/i;
+
+function isValidOriginPattern(pattern) {
+  return typeof pattern === "string" && ALLOWED_ORIGIN_RE.test(pattern);
+}
+
+async function hasOriginPermission(pattern) {
+  if (!chrome.permissions?.contains) return true;
+  try {
+    return await chrome.permissions.contains({ origins: [pattern] });
+  } catch {
+    return false;
+  }
+}
+
+async function registerPattern(pattern, existingScripts = null) {
+  if (!isValidOriginPattern(pattern)) throw new Error("站点地址格式无效");
   const id = scriptId(pattern);
-  const existing = await chrome.scripting.getRegisteredContentScripts();
+  const existing = Array.isArray(existingScripts)
+    ? existingScripts
+    : await chrome.scripting.getRegisteredContentScripts();
   const previous = existing.find((script) => script.id === id);
   if (previous) {
     if (previous.js?.join() !== GENERIC_FILES.join()) {
@@ -52,9 +70,17 @@ async function registerPattern(pattern) {
 }
 
 async function restoreAllowed() {
-  const stored = await chrome.storage.local.get(ALLOWED_KEY);
-  const patterns = stored[ALLOWED_KEY] || [];
-  await Promise.all(patterns.map((pattern) => registerPattern(pattern).catch(() => {})));
+  try {
+    const stored = await chrome.storage.local.get(ALLOWED_KEY);
+    const patterns = Array.isArray(stored[ALLOWED_KEY]) ? stored[ALLOWED_KEY] : [];
+    if (!patterns.length) return;
+    const existing = await chrome.scripting.getRegisteredContentScripts().catch(() => []);
+    for (const pattern of patterns) {
+      if (!isValidOriginPattern(pattern)) continue;
+      if (!(await hasOriginPermission(pattern))) continue;
+      await registerPattern(pattern, existing).catch(() => {});
+    }
+  } catch { /* storage/scripting may be unavailable during early shutdown */ }
 }
 
 function channelDead(error) {
@@ -64,10 +90,20 @@ function channelDead(error) {
 // All offscreen create/close operations run one after another, so concurrent
 // tabs cannot race into "Only a single offscreen document may be created."
 let offscreenChain = Promise.resolve();
+let activeOffscreenCalls = 0;
 function withOffscreenLock(task) {
   const run = offscreenChain.then(task, task);
   offscreenChain = run.catch(() => {});
   return run;
+}
+
+async function sendOffscreenMessage(payload) {
+  activeOffscreenCalls += 1;
+  try {
+    return await chrome.runtime.sendMessage(payload);
+  } finally {
+    activeOffscreenCalls = Math.max(0, activeOffscreenCalls - 1);
+  }
 }
 
 async function offscreenExists() {
@@ -84,6 +120,7 @@ async function offscreenExists() {
 
 async function closeOffscreenQuiet() {
   return withOffscreenLock(async () => {
+    if (activeOffscreenCalls > 0) return;
     try {
       if (chrome.offscreen?.closeDocument && await offscreenExists()) await chrome.offscreen.closeDocument();
     } catch {
@@ -92,8 +129,10 @@ async function closeOffscreenQuiet() {
   });
 }
 
-function offscreenWarming(error) {
-  return /本机日语音色还没加载/.test(String(error || ""));
+function offscreenWarming(resultOrError) {
+  if (resultOrError && typeof resultOrError === "object" && resultOrError.warming) return true;
+  const text = typeof resultOrError === "object" ? resultOrError?.error : resultOrError;
+  return /本机日语音色还没加载|模块正在加载/.test(String(text || ""));
 }
 
 async function ensureOffscreen() {
@@ -120,10 +159,10 @@ async function askOffscreen(text, voice) {
     let warming = false;
     try {
       await ensureOffscreen();
-      const result = await chrome.runtime.sendMessage({ type: "tts-offscreen", target: "offscreen", text, voice });
+      const result = await sendOffscreenMessage({ type: "tts-offscreen", target: "offscreen", text, voice });
       if (result?.ok && result.audio) return result;
       lastError = result?.error || lastError;
-      warming = offscreenWarming(result?.error);
+      warming = offscreenWarming(result);
       dead = !warming && (!result || channelDead(result.error));
       if (!dead && !warming) return { ok: false, error: lastError };
     } catch (error) {
@@ -264,7 +303,7 @@ function speakSystemTts(message, sender) {
       // A failure before start is handled by the request callback, which
       // may switch to Web Speech. Once started, that promise was already
       // resolved, so the player also needs an explicit failure notification.
-      if (sender.tab?.id != null && message.speechId != null && (event.type !== "error" || speech.audible)) {
+      if (sender.tab?.id != null && message.speechId != null && speech.audible) {
         chrome.tabs.sendMessage(sender.tab.id, {
           type: "system-tts-finished", speechId: message.speechId, outcome: event.type,
         }, { frameId: sender.frameId || 0 }).catch(() => {});
@@ -274,10 +313,12 @@ function speakSystemTts(message, sender) {
       chrome.tts.getVoices((voices) => {
         if (activeSpeech !== speech) return finish({ ok: false, error: "已停止朗读" });
         if (!voices?.length) return finish({ ok: false, error: "没有可用的系统语音" });
+        const rawRate = Number(message.rate);
+        const rawVolume = Number(message.volume ?? 1);
         const options = {
           lang: message.lang || "zh-CN",
-          rate: Math.min(1.45, Math.max(0.5, Number(message.rate) || 1)),
-          volume: Math.min(1, Math.max(0, Number(message.volume ?? 1))),
+          rate: Number.isFinite(rawRate) && rawRate > 0 ? Math.min(1.45, Math.max(0.5, rawRate)) : 1,
+          volume: Number.isFinite(rawVolume) ? Math.min(1, Math.max(0, rawVolume)) : 1,
           enqueue: false,
           onEvent,
         };
@@ -298,7 +339,9 @@ function speakSystemTts(message, sender) {
 chrome.runtime.onInstalled.addListener(() => {
   restoreAllowed();
 });
-restoreAllowed();
+chrome.runtime.onStartup?.addListener(() => {
+  restoreAllowed();
+});
 
 chrome.tabs?.onRemoved?.addListener((tabId) => {
   topVideoAt.delete(tabId);
@@ -306,7 +349,7 @@ chrome.tabs?.onRemoved?.addListener((tabId) => {
 });
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
-  if (changeInfo?.status === "loading" || changeInfo?.url) {
+  if (changeInfo?.status === "loading") {
     topVideoAt.delete(tabId);
     stopSystemTtsByTab(tabId);
   }
@@ -334,23 +377,30 @@ async function transcribeOffscreen(audio, language, isAborted = () => false) {
   let misses = 0;
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (isAborted()) return { ok: false, error: "听写已取消" };
+    let warming = false;
+    let dead = false;
     try {
       await ensureOffscreen();
       if (isAborted()) return { ok: false, error: "听写已取消" };
-      result = await chrome.runtime.sendMessage({
+      result = await sendOffscreenMessage({
         type: "asr-offscreen",
         audio,
         language: language || "",
       });
+      warming = offscreenWarming(result);
+      dead = !warming && (!result || channelDead(result.error) || /single offscreen/i.test(result.error || ""));
     } catch (error) {
       result = { ok: false, error: error?.message || String(error) };
+      warming = offscreenWarming(result.error);
+      dead = !warming && (channelDead(result.error) || /single offscreen/i.test(result.error || ""));
     }
-    const dead = !result || channelDead(result.error) || /single offscreen/i.test(result.error || "");
-    if (result?.ok || !dead) return result;
-    misses += 1;
-    if (misses >= 2) {
-      await closeOffscreenQuiet();
-      misses = 0;
+    if (result?.ok || (!dead && !warming)) return result;
+    if (dead) {
+      misses += 1;
+      if (misses >= 2) {
+        await closeOffscreenQuiet();
+        misses = 0;
+      }
     }
     if (isAborted()) return { ok: false, error: "听写已取消" };
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -363,16 +413,19 @@ async function askTopicsOffscreen(pairs) {
   let misses = 0;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     let dead = false;
+    let warming = false;
     try {
       await ensureOffscreen();
-      const result = await chrome.runtime.sendMessage({ type: "topics-offscreen", pairs: pairs || [] });
+      const result = await sendOffscreenMessage({ type: "topics-offscreen", pairs: pairs || [] });
       if (result?.ok) return result;
       lastError = result?.error || lastError;
-      dead = !result || channelDead(result.error);
-      if (!dead) return result || { ok: false, error: lastError, scores: [] };
+      warming = offscreenWarming(result);
+      dead = !warming && (!result || channelDead(result.error));
+      if (!dead && !warming) return result || { ok: false, error: lastError, scores: [] };
     } catch (error) {
       lastError = error?.message || lastError;
-      dead = channelDead(lastError) || /single offscreen/i.test(lastError);
+      warming = offscreenWarming(lastError);
+      dead = !warming && (channelDead(lastError) || /single offscreen/i.test(lastError));
     }
     if (dead) {
       misses += 1;
@@ -411,8 +464,25 @@ chrome.runtime.onConnect.addListener((port) => {
 const translations = new Map();
 let retryAfter = 0;
 
+function parseRetryAfterSeconds(headerValue, minSec = 60, maxSec = 600) {
+  if (headerValue == null) return minSec;
+  const raw = String(headerValue).trim();
+  if (!raw) return minSec;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric)) {
+    return Math.min(maxSec, Math.max(minSec, Math.ceil(numeric)));
+  }
+  const timestamp = Date.parse(raw);
+  if (Number.isFinite(timestamp)) {
+    const delta = Math.ceil((timestamp - Date.now()) / 1000);
+    return Math.min(maxSec, Math.max(minSec, delta));
+  }
+  return minSec;
+}
+
 async function translatePublic({ text, source, target }) {
   if (typeof text !== "string" || !text.trim() || text.length > 12000
+    || typeof source !== "string" || typeof target !== "string"
     || !/^[a-zA-Z-]{2,15}$/.test(source) || !/^[a-zA-Z-]{2,15}$/.test(target)) {
     throw new Error("翻译请求无效");
   }
@@ -433,14 +503,20 @@ async function translatePublic({ text, source, target }) {
       throw new Error(TingyiErrors.friendly(error, "网络连接失败，无法访问翻译服务"));
     }
     if (response.status === 429) {
-      const seconds = Math.max(60, Number(response.headers.get("Retry-After")) || 0);
+      const seconds = parseRetryAfterSeconds(response.headers?.get?.("Retry-After"), 60, 600);
       retryAfter = Date.now() + seconds * 1000;
       throw new Error("在线翻译限流，已保留原声");
     }
     if (response.status >= 500) throw new Error("翻译服务暂时不可用，请稍后重试");
     if (!response.ok) throw new Error("在线翻译不可用，已保留原声");
-    const payload = await response.json();
-    const value = (payload[0] || []).map((part) => part[0]).join("");
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("翻译服务返回异常，已保留原声");
+    }
+    if (!Array.isArray(payload?.[0])) throw new Error("翻译服务返回异常，已保留原声");
+    const value = payload[0].map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : "")).join("");
     if (!value) throw new Error("译文为空，已保留原声");
     return value;
   })();
@@ -468,8 +544,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "system-voices") {
     chrome.tts.getVoices((voices) => {
       sendResponse((voices || [])
-        .filter((voice) => /^(?:ja\b|zh(?:-CN|-Hans)?$)/i.test(String(voice.lang || "")) && !voice.remote)
-        .map((voice) => ({ name: voice.voiceName, lang: voice.lang, gender: voice.gender })));
+        .filter((voice) => {
+          const lang = String(voice.lang || "").trim().replaceAll("_", "-");
+          return /^(?:ja(?:-|$)|zh(?:-(?:CN|Hans)(?:-CN)?)?$)/i.test(lang) && !voice.remote;
+        })
+        .map((voice) => ({ name: voice.voiceName, lang: String(voice.lang || "").replaceAll("_", "-"), gender: voice.gender })));
     });
     return true;
   }
@@ -514,14 +593,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "ty-top-video" && sender.tab?.id != null) {
+    if (sender.frameId != null && sender.frameId !== 0) {
+      sendResponse({ ok: false });
+      return false;
+    }
     topVideoAt.set(sender.tab.id, Date.now());
     chrome.tabs.sendMessage(sender.tab.id, { type: "ty-stop-frames" }).catch(() => {});
     sendResponse({ ok: true });
     return false;
   }
   if (message?.type === "ty-may-iframe" && sender.tab?.id != null) {
-    const at = topVideoAt.get(sender.tab.id) || 0;
-    sendResponse({ ok: Date.now() - at > 1200 });
+    sendResponse({ ok: !topVideoAt.has(sender.tab.id) });
     return false;
   }
   if (message?.type === "open-notes" && typeof message.markdown === "string") {
@@ -533,12 +615,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "allow-origin" && typeof message.pattern === "string") {
-    registerPattern(message.pattern).then(async () => {
+    if (sender?.tab || (chrome.runtime?.id && sender?.id !== chrome.runtime.id)) {
+      sendResponse({ ok: false, error: "无权注册站点脚本" });
+      return false;
+    }
+    if (!isValidOriginPattern(message.pattern)) {
+      sendResponse({ ok: false, error: "站点地址格式无效" });
+      return false;
+    }
+    (async () => {
+      if (!(await hasOriginPermission(message.pattern))) {
+        throw new Error("未获得该站点权限");
+      }
+      await registerPattern(message.pattern);
       const stored = await chrome.storage.local.get(ALLOWED_KEY);
       const patterns = new Set(stored[ALLOWED_KEY] || []);
       patterns.add(message.pattern);
       await chrome.storage.local.set({ [ALLOWED_KEY]: [...patterns] });
-      if (message.tabId) {
+      if (Number.isInteger(message.tabId) && message.tabId >= 0) {
         await chrome.scripting.insertCSS({
           target: { tabId: message.tabId, allFrames: true },
           files: ["content/panel.css"],
@@ -549,7 +643,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }).catch(() => {});
       }
       sendResponse({ ok: true });
-    }).catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    })().catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;
   }
   return undefined;

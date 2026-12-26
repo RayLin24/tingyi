@@ -500,6 +500,12 @@ async function run() {
     assert.ok(height <= 590 && button.y < 95);
     assert.equal(await popup.locator("[data-action-text]").textContent(), "开始配音");
     await capture(popup.locator("#app"), "popup");
+    await popup.locator("[data-source]").click();
+    assert.equal(await popup.locator("[data-pop]").getAttribute("role"), "dialog");
+    assert.equal(await popup.locator("[data-pop]").getAttribute("aria-modal"), "true");
+    await popup.locator("[type=search]").fill("自动识别");
+    assert.ok(await popup.locator(".ty-choice").filter({ hasText: "自动识别" }).count() === 1);
+    await popup.keyboard.press("Escape");
     await popup.locator("[data-target]").click();
     await popup.locator("[type=search]").fill("日语");
     assert.ok(await popup.locator(".ty-choice").count() > 0);

@@ -15,6 +15,14 @@ function waitForKokoro(timeoutMs = 5000) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "asr-offscreen" && !globalThis.__tingyiWhisperReady) {
+    sendResponse({ ok: false, warming: true, error: "听写模块正在加载" });
+    return false;
+  }
+  if (message?.type === "topics-offscreen" && !globalThis.__tingyiTopicsReady) {
+    sendResponse({ ok: false, warming: true, error: "章节分析模块正在加载", scores: [] });
+    return false;
+  }
   if (message?.type !== "tts-offscreen") return undefined;
   if (String(message.voice || "").startsWith("kokoro:")) {
     waitForKokoro()

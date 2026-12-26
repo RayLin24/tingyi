@@ -3,11 +3,15 @@ const videoInput = document.querySelector("[data-video]");
 const subsInput = document.querySelector("[data-subs]");
 const stage = document.querySelector(".ty-stage");
 const localHint = document.querySelector("[data-local-hint]");
+const fullscreenBtn = document.querySelector("[data-fullscreen]");
+const MAX_SUBTITLE_BYTES = 10 * 1024 * 1024;
 let cues = null;
 let key = "";
 let revision = 0;
 let videoTitle = "";
 let subToken = 0;
+let mediaToken = 0;
+let objectUrl = "";
 
 function showHint(text = "", kind = "info") {
   if (!localHint) return;
@@ -29,46 +33,81 @@ function isMediaFile(file) {
   return /\.(?:mp4|webm|mkv|mov|m4v|ogv|mp3|wav|m4a|ogg|flac|aac|opus)$/i.test(String(file?.name || ""));
 }
 
-function loadVideoFile(file, resetSubs = true) {
+function revokeObjectUrl() {
+  if (!objectUrl) return;
+  try { URL.revokeObjectURL(objectUrl); } catch { /* ignore */ }
+  objectUrl = "";
+}
+
+function loadVideoFile(file, resetSubs = true, hintOverride = null) {
   if (!file) return;
-  if (video.src) {
-    URL.revokeObjectURL(video.src);
+  mediaToken += 1;
+  if (objectUrl || video.src) {
+    revokeObjectUrl();
     if (resetSubs) {
       // Keep captions selected before the first media file, but never read
       // the previous recording's words over a new file.
       subToken += 1;
       cues = null;
-      subsInput.value = "";
+      if (subsInput) subsInput.value = "";
     }
   }
   videoTitle = stripExt(file.name);
   document.title = videoTitle ? `${videoTitle} · 听译` : "听译 · 本地视频";
-  video.src = URL.createObjectURL(file);
+  objectUrl = URL.createObjectURL(file);
+  video.src = objectUrl;
   key = `local:${++revision}`;
-  showHint(`已加载媒体：${file.name}`, "info");
+  if (hintOverride) {
+    showHint(hintOverride.text, hintOverride.kind);
+  } else {
+    showHint(`已加载媒体：${file.name}`, "info");
+  }
+}
+
+async function parseSubtitleFile(file) {
+  if (!file) return { ok: false, cues: null, text: "", kind: "error" };
+  if (typeof file.size === "number" && file.size > MAX_SUBTITLE_BYTES) {
+    return {
+      ok: false,
+      cues: null,
+      text: `字幕文件过大（超过 10 MB）：${file.name}`,
+      kind: "error",
+    };
+  }
+  try {
+    const parsed = TingyiSubs.parseCaptionFile(await file.text());
+    if (!parsed.length) {
+      return {
+        ok: false,
+        cues: null,
+        text: `未能从 ${file.name} 解析出有效字幕，请检查是否为 SRT / VTT / ASS 格式。`,
+        kind: "error",
+      };
+    }
+    return {
+      ok: true,
+      cues: parsed,
+      text: `已加载字幕：${file.name}（共 ${parsed.length} 条）`,
+      kind: "info",
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      cues: null,
+      text: globalThis.TingyiErrors?.friendly(error, "读取字幕文件失败，请重试。") || "读取字幕文件失败，请重试。",
+      kind: "error",
+    };
+  }
 }
 
 async function loadSubtitleFile(file) {
   if (!file) return;
   const token = ++subToken;
-  try {
-    const parsed = TingyiSubs.parseCaptionFile(await file.text());
-    if (token !== subToken) return;
-    if (!parsed.length) {
-      cues = null;
-      if (video.src) key = `local:${++revision}`;
-      showHint(`未能从 ${file.name} 解析出有效字幕，请检查是否为 SRT / VTT / ASS 格式。`, "error");
-      return;
-    }
-    cues = parsed;
-    key = `local:${++revision}`;
-    showHint(`已加载字幕：${file.name}（共 ${parsed.length} 条）`, "info");
-  } catch (error) {
-    if (token !== subToken) return;
-    cues = null;
-    if (video.src) key = `local:${++revision}`;
-    showHint(globalThis.TingyiErrors?.friendly(error, "读取字幕文件失败，请重试。") || "读取字幕文件失败，请重试。", "error");
-  }
+  const result = await parseSubtitleFile(file);
+  if (token !== subToken) return;
+  cues = result.ok ? result.cues : null;
+  if (result.ok || video.src) key = `local:${++revision}`;
+  showHint(result.text, result.kind);
 }
 
 videoInput.addEventListener("change", () => {
@@ -76,14 +115,44 @@ videoInput.addEventListener("change", () => {
   if (file) loadVideoFile(file, true);
 });
 
-subsInput.addEventListener("change", () => {
+subsInput.addEventListener("change", async () => {
   const file = subsInput.files?.[0];
-  if (file) loadSubtitleFile(file);
+  if (file) await loadSubtitleFile(file);
+  subsInput.value = "";
 });
+
+video.addEventListener("error", () => {
+  if (!video.src) return;
+  showHint("无法播放该媒体文件，浏览器可能不支持此编码格式。", "error");
+});
+
+function syncFullscreenButton() {
+  if (!fullscreenBtn) return;
+  const active = Boolean(stage && document.fullscreenElement === stage);
+  fullscreenBtn.textContent = active ? "退出全屏" : "全屏";
+  fullscreenBtn.setAttribute("aria-label", active ? "退出全屏" : "全屏播放");
+  fullscreenBtn.setAttribute("aria-pressed", String(active));
+}
+
+if (fullscreenBtn && stage) {
+  fullscreenBtn.addEventListener("click", () => {
+    if (document.fullscreenElement === stage) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      stage.requestFullscreen?.().catch(() => {});
+    }
+  });
+  document.addEventListener("fullscreenchange", syncFullscreenButton);
+  syncFullscreenButton();
+}
 
 let dragDepth = 0;
 function setDropActive(active) {
   stage?.classList.toggle("ty-drop-active", active);
+}
+function resetDragState() {
+  dragDepth = 0;
+  setDropActive(false);
 }
 
 window.addEventListener("dragenter", (event) => {
@@ -99,17 +168,23 @@ window.addEventListener("dragover", (event) => {
   event.dataTransfer.dropEffect = "copy";
 });
 
-window.addEventListener("dragleave", () => {
+window.addEventListener("dragleave", (event) => {
+  if (!event.relatedTarget) {
+    resetDragState();
+    return;
+  }
   dragDepth = Math.max(0, dragDepth - 1);
   if (!dragDepth) setDropActive(false);
 });
 
+window.addEventListener("dragend", resetDragState);
+window.addEventListener("blur", resetDragState);
+
 window.addEventListener("drop", async (event) => {
+  resetDragState();
   const files = [...(event.dataTransfer?.files || [])];
   if (!files.length) return;
   event.preventDefault();
-  dragDepth = 0;
-  setDropActive(false);
   const media = files.find(isMediaFile);
   const sub = files.find(isSubtitleFile);
   if (!media && !sub) {
@@ -117,15 +192,30 @@ window.addEventListener("drop", async (event) => {
     return;
   }
   if (media && sub) {
-    await loadSubtitleFile(sub);
-    loadVideoFile(media, false);
+    const startMediaToken = mediaToken;
+    const token = ++subToken;
+    const subResult = await parseSubtitleFile(sub);
+    if (mediaToken !== startMediaToken || token !== subToken) return;
+    cues = subResult.ok ? subResult.cues : null;
+    if (videoInput) videoInput.value = "";
+    if (subsInput) subsInput.value = "";
+    const hint = subResult.ok
+      ? { text: `已加载媒体：${media.name} · 字幕：${sub.name}（共 ${subResult.cues.length} 条）`, kind: "info" }
+      : { text: `已加载媒体：${media.name}；${subResult.text}`, kind: "error" };
+    loadVideoFile(media, false, hint);
     return;
   }
-  if (media) loadVideoFile(media, true);
-  if (sub) await loadSubtitleFile(sub);
+  if (media) {
+    if (videoInput) videoInput.value = "";
+    loadVideoFile(media, true);
+  }
+  if (sub) {
+    if (subsInput) subsInput.value = "";
+    await loadSubtitleFile(sub);
+  }
 });
 
-TingyiEngine.start({
+const engine = TingyiEngine.start({
   id: "local",
   video: () => video,
   title: () => videoTitle || "本地视频",
@@ -142,4 +232,10 @@ TingyiEngine.start({
       skipTranslation: Boolean(sourceLang) && TingyiLang.sameLanguage(sourceLang, settings.targetLang),
     };
   },
+});
+
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) return;
+  engine?.stop?.();
+  revokeObjectUrl();
 });

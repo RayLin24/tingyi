@@ -113,39 +113,53 @@ function asrOf(locale) {
 }
 
 function display(locale, single) {
+  const parts = locale.split("-");
+  const region = parts.find((part) => /^[A-Z]{2}$/.test(part));
+  const script = parts.find((part) => /^[A-Z][a-z]{3}$/.test(part));
+  let englishRegion = "";
+  if (locale === "zh-CN-liaoning") englishRegion = "Liaoning";
+  else if (locale === "zh-CN-shaanxi") englishRegion = "Shaanxi";
+  else if (region) {
+    try {
+      englishRegion = new Intl.DisplayNames(["en"], { type: "region" }).of(region) || region;
+    } catch { englishRegion = region; }
+  }
   const override = LABEL_OVERRIDE[locale];
   if (override) {
-    return { native: override[0], english: override[1], label: override[2], englishRegion: "" };
+    return { native: override[0], english: override[1], label: override[2], englishRegion };
   }
   const base = baseOf(locale);
   let nativeLang = base;
   let englishLang = base;
   let nativeRegion = "";
-  let englishRegion = "";
+  let nativeScript = "";
+  let englishScript = "";
   try {
     nativeLang = new Intl.DisplayNames([locale, base], { type: "language" }).of(base) || base;
   } catch { /* keep code */ }
   try {
     englishLang = new Intl.DisplayNames(["en"], { type: "language" }).of(base) || base;
   } catch { /* keep code */ }
-  const region = locale.split("-").find((part) => /^[A-Z]{2}$/.test(part));
   if (region && !single) {
     try {
       nativeRegion = new Intl.DisplayNames([locale, base], { type: "region" }).of(region) || region;
     } catch { nativeRegion = region; }
+  }
+  if (script && !single) {
     try {
-      englishRegion = new Intl.DisplayNames(["en"], { type: "region" }).of(region) || region;
-    } catch { englishRegion = region; }
-  } else if (region) {
+      nativeScript = new Intl.DisplayNames([locale, base], { type: "script" }).of(script) || script;
+    } catch { nativeScript = script; }
     try {
-      englishRegion = new Intl.DisplayNames(["en"], { type: "region" }).of(region) || region;
-    } catch { englishRegion = region; }
+      englishScript = new Intl.DisplayNames(["en"], { type: "script" }).of(script) || script;
+    } catch { englishScript = script; }
   }
   const cap = (text) => text.replace(/^\p{Ll}/u, (char) => char.toUpperCase());
-  const native = cap(nativeRegion ? `${nativeLang} (${nativeRegion})` : nativeLang);
+  const nativeMeta = [nativeScript, nativeRegion].filter(Boolean).join(", ");
+  const englishMeta = !single ? [englishScript, englishRegion].filter(Boolean).join(", ") : "";
+  const native = cap(nativeMeta ? `${nativeLang} (${nativeMeta})` : nativeLang);
   return {
     native,
-    english: englishRegion && !single ? `${englishLang} (${englishRegion})` : englishLang,
+    english: englishMeta ? `${englishLang} (${englishMeta})` : englishLang,
     label: native,
     englishRegion: single ? "" : englishRegion,
   };
@@ -162,6 +176,7 @@ async function loadVoices() {
     headers: {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
     },
+    signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error(`voice list ${response.status}`);
   return response.json();
@@ -180,11 +195,6 @@ voices.forEach((voice) => {
   byLocale.get(voice.Locale).push(voice);
 });
 
-const baseCounts = new Map();
-for (const locale of byLocale.keys()) {
-  const base = baseOf(locale);
-  baseCounts.set(base, (baseCounts.get(base) || 0) + byLocale.get(locale).length);
-}
 const primary = new Map();
 for (const locale of byLocale.keys()) {
   const base = baseOf(locale);
@@ -203,6 +213,20 @@ for (const [locale, list] of byLocale) {
   const single = [...byLocale.keys()].filter((item) => baseOf(item) === base).length === 1;
   const names = display(locale, single);
   const isPrimary = primary.get(base) === locale;
+  const mappedVoices = list.map((voice) => ({
+    id: voice.ShortName,
+    name: givenName(voice.ShortName),
+    gender: String(voice.Gender || "").toLowerCase() === "male" ? "male" : "female",
+    region: isPrimary ? "" : regionName(locale),
+  }));
+  const nameCounts = new Map();
+  mappedVoices.forEach((voice) => nameCounts.set(voice.name, (nameCounts.get(voice.name) || 0) + 1));
+  mappedVoices.forEach((voice) => {
+    if ((nameCounts.get(voice.name) || 0) > 1 && /MultilingualNeural$/i.test(voice.id)) {
+      voice.name = `${voice.name} (Multilingual)`;
+    }
+  });
+  mappedVoices.sort((a, b) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id, "en"));
   languages.push({
     code: locale,
     base,
@@ -214,17 +238,10 @@ for (const [locale, list] of byLocale) {
     translator: translatorOf(locale),
     asr: asrOf(locale),
     popular: POPULAR.indexOf(locale) + 1,
-    voices: list
-      .map((voice) => ({
-        id: voice.ShortName,
-        name: givenName(voice.ShortName),
-        gender: String(voice.Gender || "").toLowerCase() === "male" ? "male" : "female",
-        region: isPrimary ? "" : regionName(locale),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    voices: mappedVoices,
   });
 }
-languages.sort((a, b) => a.english.localeCompare(b.english) || a.code.localeCompare(b.code));
+languages.sort((a, b) => a.english.localeCompare(b.english, "en") || a.code.localeCompare(b.code, "en"));
 
 const voiceCount = languages.reduce((sum, language) => sum + language.voices.length, 0);
 const languageCount = new Set(languages.map((language) => language.base)).size;

@@ -113,6 +113,20 @@
         "*://twitter.com/*",
         "*://*.gumroad.com/*"
       ],
+      "js": ["page/caption-hook.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.udemy.com/*",
+        "*://*.coursera.org/*",
+        "*://*.bilibili.com/*",
+        "*://x.com/*",
+        "*://twitter.com/*",
+        "*://*.gumroad.com/*"
+      ],
       "js": [
         "lib/catalog.js",
         "lib/languages.js",

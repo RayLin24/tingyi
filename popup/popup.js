@@ -3,6 +3,8 @@ let settings = TingyiLang.DEFAULTS;
 let prepared = null;
 let busy = false;
 let generation = 0;
+let currentWindowId = null;
+const MAX_IMPORT_BYTES = 500_000;
 const ui = TingyiControls.mount(app, {
   variant: "popup",
   onChange: async (patch) => {
@@ -20,7 +22,9 @@ const ui = TingyiControls.mount(app, {
       const link = document.createElement("a");
       link.href = url;
       link.download = "tingyi-settings.json";
+      document.body.append(link);
       link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       hint("已导出设置和术语表。");
     } catch {
@@ -29,6 +33,10 @@ const ui = TingyiControls.mount(app, {
   },
   onImport: async (file) => {
     try {
+      if (file.size > MAX_IMPORT_BYTES) {
+        hint("设置文件过大，请选择听译导出的 JSON 文件。");
+        return;
+      }
       const next = TingyiSettings.importPayload(await file.text());
       update(await TingyiSettings.save(next));
       const count = next.glossary?.length || 0;
@@ -54,7 +62,7 @@ function update(next) {
 function refreshAction() {
   const active = Boolean(prepared?.enabled);
   dub.disabled = busy || !prepared?.tab?.id || prepared.blocked;
-  ui.setAction(active, busy ? "正在准备…" : prepared?.needsRequest ? "允许访问并配音" : "");
+  ui.setAction(active, busy ? (active ? "正在停止…" : "正在准备…") : prepared?.needsRequest ? "允许访问并配音" : "");
 }
 
 async function prepare() {
@@ -65,6 +73,7 @@ async function prepare() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (gen !== generation) return;
+    if (tab?.windowId != null) currentWindowId = tab.windowId;
     if (!tab?.id || !tab.url) {
       ui.setStatus("未找到页面");
       hint("打开视频页面，或选择本地视频。");
@@ -161,10 +170,10 @@ async function run() {
       }
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    ui.setStatus("未找到视频", "error");
-    hint("请先播放视频。若已在播放，请刷新页面后重试。");
+    ui.setStatus(snap.enabled ? "停止失败" : "未找到视频", "error");
+    hint(snap.enabled ? "无法联系视频页面，请刷新页面后重试。" : "请先播放视频。若已在播放，请刷新页面后重试。");
   } catch (error) {
-    ui.setStatus("启动失败", "error");
+    ui.setStatus(snap.enabled ? "停止失败" : "启动失败", "error");
     hint(globalThis.TingyiErrors?.friendly(error, "请刷新视频页面后重试。") || "请刷新视频页面后重试。");
   } finally {
     busy = false;
@@ -174,7 +183,21 @@ async function run() {
 
 dub.addEventListener("click", run);
 app.querySelector("[data-local]").addEventListener("click", () => {
+  ui.stopPreview();
   chrome.tabs.create({ url: chrome.runtime.getURL("local/player.html") });
+});
+window.addEventListener("pagehide", () => ui.stopPreview());
+document.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key !== "D" && event.key !== "d") return;
+  if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  const target = event.target;
+  const tag = target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+  if (!app.querySelector("[data-pop]")?.hidden || !app.querySelector("[data-sheet]")?.hidden) return;
+  if (dub.disabled) return;
+  event.preventDefault();
+  run();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
@@ -184,9 +207,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (changes[TingyiSettings.KEY]) update(TingyiSettings.normalize(changes[TingyiSettings.KEY].newValue));
 });
-chrome.tabs.onActivated.addListener(() => { if (!busy) prepare(); });
+chrome.tabs.onActivated.addListener((info) => {
+  if (busy) return;
+  if (currentWindowId != null && info?.windowId != null && info.windowId !== currentWindowId) return;
+  prepare();
+});
 chrome.tabs.onUpdated.addListener((_id, info, tab) => {
-  if (!busy && tab.active && (info.url || info.status === "complete")) prepare();
+  if (busy || !tab?.active) return;
+  if (currentWindowId != null && tab.windowId != null && tab.windowId !== currentWindowId) return;
+  if (info.url || info.status === "complete") prepare();
 });
 dub.disabled = true;
 Promise.all([
@@ -195,4 +224,4 @@ Promise.all([
 ]).then(([loaded, stored]) => {
   TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
   update(TingyiSettings.normalize(loaded));
-}).finally(prepare);
+}).catch(() => {}).finally(prepare);

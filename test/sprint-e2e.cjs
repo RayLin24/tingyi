@@ -134,15 +134,29 @@ async function run() {
 
     await page.locator("button.ty-btn[aria-label=听译]").hover();
     await page.locator(".ty-overlay").waitFor();
+    await page.locator("[data-fullscreen]").waitFor();
     await page.screenshot({ path: path.join(artifacts, "local-player.png") });
 
+    await worker.evaluate(() => chrome.storage.session.remove("tingyiNotes"));
+    const emptyNotes = await ctx.newPage();
+    emptyNotes.on("pageerror", (err) => errors.push(err.message));
+    await emptyNotes.goto(worker.url().replace("background.js", "local/notes.html"));
+    await emptyNotes.locator("#doc").filter({ hasText: "没有笔记内容。" }).waitFor();
+    assert.equal(await emptyNotes.locator("[data-pdf]").isDisabled(), true);
+    assert.equal(await emptyNotes.locator("[data-word]").isDisabled(), true);
+    await emptyNotes.locator("[data-note-status]").filter({ hasText: "当前没有可导出的笔记内容" }).waitFor();
+    await emptyNotes.close();
+
     await worker.evaluate(() => chrome.storage.session.set({
-      tingyiNotes: { title: "测试笔记", markdown: "# 测试笔记\n\n## 概要\n\n这是验证笔记内容。" },
+      tingyiNotes: { title: "测试笔记", markdown: "# 测试笔记\n\n## 概要\n\n### 小节\n\n这是验证笔记内容。" },
     }));
     const notes = await ctx.newPage();
     notes.on("pageerror", (err) => errors.push(err.message));
     await notes.goto(worker.url().replace("background.js", "local/notes.html"));
     await notes.locator("#doc").filter({ hasText: "这是验证笔记内容。" }).waitFor();
+    await notes.locator("#doc h3").filter({ hasText: "小节" }).waitFor();
+    assert.equal(await notes.locator("[data-pdf]").isDisabled(), false);
+    assert.equal(await notes.locator("[data-word]").isDisabled(), false);
     await notes.screenshot({ path: path.join(artifacts, "notes-page.png") });
 
     assert.deepEqual(errors, []);

@@ -1,33 +1,29 @@
 (function () {
   if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(location.hostname) || location.hostname === "youtu.be") return;
 
-  const captured = [];
-  window.addEventListener("message", (event) => {
-    if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "caption-file") return;
-    captured.push({
-      url: String(event.data.url || ""),
-      text: String(event.data.text || ""),
-      pageKey: site.key(),
-      href: location.href,
-    });
-    if (captured.length > 10) captured.shift();
-  });
-
-  function injectHook() {
-    if (document.documentElement.dataset.tingyiCaptionHook) return;
-    document.documentElement.dataset.tingyiCaptionHook = "1";
-    const script = document.createElement("script");
-    script.src = chrome.runtime.getURL("page/caption-hook.js");
-    script.onload = () => script.remove();
-    (document.head || document.documentElement).append(script);
-  }
-
   function hostname() {
     return location.hostname.replace(/^www\./, "").toLowerCase();
   }
 
   function hostIs(host, domain) {
     return host === domain || host.endsWith(`.${domain}`);
+  }
+
+  function timedSignal(ms, externalSignal) {
+    const timeout = AbortSignal.timeout(ms);
+    if (!externalSignal) return timeout;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([timeout, externalSignal]);
+    return externalSignal.aborted ? externalSignal : timeout;
+  }
+
+  function biliBvid() {
+    const fromPath = location.pathname.match(/BV[0-9A-Za-z]+/)?.[0];
+    if (fromPath) return fromPath;
+    try {
+      const fromQuery = new URL(location.href).searchParams.get("bvid") || "";
+      if (/^BV[0-9A-Za-z]+$/.test(fromQuery)) return fromQuery;
+    } catch { /* ignore invalid location */ }
+    return "";
   }
 
   function profile() {
@@ -56,8 +52,9 @@
         controls: [".bpx-player-control-bottom-right", ".bilibili-player-video-control-bottom-right"],
         next: [],
         key() {
-          const bvid = location.pathname.match(/BV[0-9A-Za-z]+/)?.[0] || "";
-          const page = new URL(location.href).searchParams.get("p") || "1";
+          const bvid = biliBvid();
+          let page = "1";
+          try { page = new URL(location.href).searchParams.get("p") || "1"; } catch { /* default 1 */ }
           if (bvid) return `${bvid}:${page}`;
           return mainVideo() ? `${location.pathname}${location.search}` : "";
         },
@@ -66,7 +63,7 @@
     if (host === "x.com" || host === "twitter.com") {
       return {
         id: "x",
-        controls: ["[data-testid='videoComponent'] [data-testid='videoPlayer']", "[data-testid='videoPlayer']"],
+        controls: [],
         next: [],
         key() {
           const video = mainVideo();
@@ -96,6 +93,32 @@
     };
   }
 
+  const site = profile();
+  const captured = [];
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "caption-file") return;
+    captured.push({
+      url: String(event.data.url || ""),
+      text: String(event.data.text || ""),
+      pageKey: site.key(),
+      href: location.href,
+    });
+    if (captured.length > 10) captured.shift();
+  });
+
+  function injectHook() {
+    if (document.documentElement.dataset.tingyiCaptionHook) return;
+    document.documentElement.dataset.tingyiCaptionHook = "1";
+    const script = document.createElement("script");
+    script.src = chrome.runtime.getURL("page/caption-hook.js");
+    script.onload = () => script.remove();
+    script.onerror = () => {
+      delete document.documentElement.dataset.tingyiCaptionHook;
+      script.remove();
+    };
+    (document.head || document.documentElement).append(script);
+  }
+
   function mainVideo() {
     const viewW = globalThis.innerWidth || 1280;
     const viewH = globalThis.innerHeight || 720;
@@ -114,22 +137,39 @@
     return nodes[0]?.node || null;
   }
 
+  function validControlBar(node) {
+    if (!node) return false;
+    const box = node.getBoundingClientRect();
+    return box.height >= 16 && box.height <= 96 && box.width >= 80;
+  }
+
   function controlHost(selectors) {
-    for (const selector of selectors) {
-      const node = document.querySelector(selector);
-      if (!node) continue;
-      const box = node.getBoundingClientRect();
-      if (box.height >= 16 && box.height <= 96 && box.width >= 80) return node;
+    if (!Array.isArray(selectors) || !selectors.length) return null;
+    const scopes = [];
+    let parent = mainVideo()?.parentElement || null;
+    for (let depth = 0; depth < 6 && parent && parent !== document.body && parent !== document.documentElement; depth += 1) {
+      scopes.push(parent);
+      parent = parent.parentElement;
+    }
+    scopes.push(document);
+    for (const scope of scopes) {
+      for (const selector of selectors) {
+        const node = scope.querySelector(selector);
+        if (validControlBar(node)) return node;
+      }
     }
     return null;
   }
 
-  async function tracksFromVideo(video, settings) {
-    const list = [...(video.textTracks || [])];
-    const disabled = list.filter((track) => track.mode === "disabled" && (!track.kind || ["captions", "subtitles"].includes(track.kind)));
+  async function tracksFromVideo(video, settings, signal = null) {
+    if (!video || signal?.aborted) return null;
+    const list = [...(video.textTracks || [])].filter((track) =>
+      !track.kind || ["captions", "subtitles"].includes(String(track.kind).toLowerCase()));
+    const disabled = list.filter((track) => track.mode === "disabled");
     try {
       disabled.forEach((track) => { track.mode = "hidden"; });
-      const fromFile = await cuesFromTrackElements(video, settings);
+      const fromFile = await cuesFromTrackElements(video, settings, signal);
+      if (signal?.aborted) return null;
       if (fromFile?.cues?.length) return fromFile;
       const cuesReady = list.some((track) => track.cues?.length);
       if (!cuesReady && list.length) {
@@ -140,10 +180,16 @@
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            clearInterval(poller);
+            signal?.removeEventListener?.("abort", done);
             cleanups.forEach((fn) => fn());
             resolve();
           };
           const timer = setTimeout(done, 2500);
+          const poller = setInterval(() => {
+            if (list.some((track) => track.cues?.length)) done();
+          }, 100);
+          signal?.addEventListener?.("abort", done, { once: true });
           list.forEach((track) => {
             if (!track.addEventListener) return;
             const onCue = () => {
@@ -152,10 +198,28 @@
             track.addEventListener("cuechange", onCue);
             cleanups.push(() => track.removeEventListener?.("cuechange", onCue));
           });
+          [...video.querySelectorAll("track")].forEach((el) => {
+            const onLoad = () => {
+              if (list.some((track) => track.cues?.length)) done();
+            };
+            el.addEventListener("load", onLoad);
+            cleanups.push(() => el.removeEventListener("load", onLoad));
+          });
         });
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 400));
+      } else if (list.length) {
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            signal?.removeEventListener?.("abort", onAbort);
+            resolve();
+          }, 400);
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          signal?.addEventListener?.("abort", onAbort, { once: true });
+        });
       }
+      if (signal?.aborted) return null;
       const found = TingyiSubs.cuesFromTrackList(video.textTracks, settings.targetLang, settings.sourceLang);
       if (found?.cues?.length) return found;
       return null;
@@ -164,7 +228,8 @@
     }
   }
 
-  async function cuesFromTrackElements(video, settings) {
+  async function cuesFromTrackElements(video, settings, signal = null) {
+    if (!video || signal?.aborted) return null;
     const seen = new Set();
     const elements = [];
     for (const element of [...video.querySelectorAll("track"), ...(video.parentElement ? [...video.parentElement.querySelectorAll("track")] : [])]) {
@@ -179,8 +244,9 @@
       return rank(b) - rank(a);
     });
     for (const element of elements) {
+      if (signal?.aborted) return null;
       try {
-        const response = await fetch(element.src, { signal: AbortSignal.timeout(4500) });
+        const response = await fetch(element.src, { signal: timedSignal(4500, signal) });
         if (!response.ok) continue;
         const cues = TingyiSubs.parseCaptionFile(await response.text());
         if (!cues.length) continue;
@@ -199,7 +265,9 @@
     const currentHref = location.href;
     for (let index = captured.length - 1; index >= 0; index -= 1) {
       const item = captured[index];
-      const earlyKeyMatch = item.href === currentHref && item.pageKey === `${currentHref}::`;
+      const earlyKeyMatch = item.href === currentHref
+        && (item.pageKey === `${currentHref}::` || item.pageKey === "" || item.pageKey === location.pathname);
+      if (!item.pageKey && item.href && item.href !== currentHref) continue;
       if (currentKey && item.pageKey && item.pageKey !== currentKey && !earlyKeyMatch) continue;
       if (!currentKey && item.href && item.href !== currentHref) continue;
       const cues = TingyiSubs.parseCaptionFile(item.text);
@@ -210,51 +278,82 @@
     return null;
   }
 
-  async function fetchBiliSubtitle(item) {
-    const url = String(item?.subtitle_url || "");
-    if (!url) return null;
-    const full = url.startsWith("http") ? url : `https:${url}`;
-    const response = await fetch(full, { credentials: "include", signal: AbortSignal.timeout(4500) });
-    if (!response.ok) return null;
-    const body = await response.json();
-    const cues = TingyiSubs.parseCueJson(body);
-    return cues?.length ? cues : null;
+  async function fetchBiliSubtitle(item, signal = null) {
+    if (signal?.aborted) return null;
+    const raw = String(item?.subtitle_url || "").trim();
+    if (!raw) return null;
+    let parsed;
+    try {
+      const candidate = raw.startsWith("//")
+        ? `https:${raw}`
+        : (/^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`);
+      parsed = new URL(candidate);
+    } catch {
+      return null;
+    }
+    if (!/(^|\.)(hdslb\.com|bilibili\.com|bilivideo\.com)$/i.test(parsed.hostname)) return null;
+    parsed.protocol = "https:";
+    try {
+      const response = await fetch(parsed.toString(), { credentials: "omit", signal: timedSignal(4500, signal) });
+      if (!response.ok) return null;
+      const body = await response.json();
+      const cues = TingyiSubs.parseCueJson(body);
+      return cues?.length ? cues : null;
+    } catch {
+      return null;
+    }
   }
 
-  async function loadBilibili(settings) {
-    const bvid = location.pathname.match(/BV[0-9A-Za-z]+/)?.[0];
+  async function loadBilibili(settings, signal = null) {
+    if (signal?.aborted) return null;
+    const bvid = biliBvid();
     if (!bvid) return null;
     const viewResponse = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
       credentials: "include",
-      signal: AbortSignal.timeout(4000),
+      signal: timedSignal(4000, signal),
     });
     if (!viewResponse.ok) return null;
-    const view = await viewResponse.json();
-    if (view?.code === -101 || view?.code === -404) {
+    let view;
+    try { view = await viewResponse.json(); } catch { return null; }
+    if (view?.code === -101) {
       throw new Error("B 站需要登录才能读这个视频");
     }
     const cid = view?.data?.cid;
     const aid = view?.data?.aid;
-    const page = Number(new URL(location.href).searchParams.get("p") || 1);
+    let page = 1;
+    try { page = Number(new URL(location.href).searchParams.get("p") || 1); } catch { /* default 1 */ }
     const part = view?.data?.pages?.find((item) => item.page === page);
     const useCid = part?.cid || cid;
-    if (!useCid) return null;
-    const playerResponse = await fetch(`https://api.bilibili.com/x/player/v2?cid=${useCid}&bvid=${bvid}&aid=${aid}`, {
+    if (!useCid || signal?.aborted) return null;
+    const playerResponse = await fetch(`https://api.bilibili.com/x/player/v2?cid=${encodeURIComponent(useCid)}&bvid=${encodeURIComponent(bvid)}&aid=${encodeURIComponent(aid || "")}`, {
       credentials: "include",
-      signal: AbortSignal.timeout(4000),
+      signal: timedSignal(4000, signal),
     });
     if (!playerResponse.ok) return null;
-    const player = await playerResponse.json();
+    let player;
+    try { player = await playerResponse.json(); } catch { return null; }
     const subs = player?.data?.subtitle?.subtitles || [];
+    if (player?.code === -101 || (player?.data?.need_login_subtitle && !subs.length)) {
+      throw new Error("B 站需要登录才能读这个视频的字幕");
+    }
     if (!subs.length) return null;
     const ranked = [...subs].sort((a, b) => {
       const score = (item) => (TingyiLang.sameLanguage(biliLang(item.lan), settings.targetLang) ? 2 : 0)
         + (settings.sourceLang !== "auto" && TingyiLang.sameLanguage(biliLang(item.lan), settings.sourceLang) ? 1 : 0);
       return score(b) - score(a);
     });
-    const chosen = ranked[0];
-    const cues = await fetchBiliSubtitle(chosen);
-    if (!cues?.length) return null;
+    let chosen = null;
+    let cues = null;
+    for (const candidate of ranked) {
+      if (signal?.aborted) return null;
+      const loaded = await fetchBiliSubtitle(candidate, signal);
+      if (loaded?.length) {
+        chosen = candidate;
+        cues = loaded;
+        break;
+      }
+    }
+    if (!chosen || !cues?.length) return null;
     const sourceLang = biliLang(chosen.lan);
     const skip = TingyiLang.sameLanguage(sourceLang, settings.targetLang);
     const originalSub = skip
@@ -264,7 +363,7 @@
       cues,
       sourceLang,
       skipTranslation: skip,
-      originalTask: originalSub ? fetchBiliSubtitle(originalSub).catch(() => null) : null,
+      originalTask: originalSub ? fetchBiliSubtitle(originalSub, signal).catch(() => null) : null,
       originalLang: originalSub ? biliLang(originalSub.lan) : "",
       note: skip ? "视频自带字幕" : "",
     };
@@ -287,7 +386,6 @@
     }
   }
 
-  const site = profile();
   TingyiEngine.maybeStart({
     id: site.id,
     video: mainVideo,
@@ -303,21 +401,23 @@
       return video?.parentElement || document.body;
     },
     isAd() { return false; },
-    async loadCues(video, settings) {
+    async loadCues(video, settings, signal) {
+      if (signal?.aborted) return null;
       if (site.id === "bilibili") {
         try {
-          const bili = await loadBilibili(settings);
+          const bili = await loadBilibili(settings, signal);
           if (bili?.cues?.length) return bili;
         } catch (error) {
+          if (signal?.aborted) return null;
           if (video) {
-            const tracks = await tracksFromVideo(video, settings);
+            const tracks = await tracksFromVideo(video, settings, signal);
             if (tracks?.cues?.length) return tracks;
           }
           throw error;
         }
       }
-      if (!video) return null;
-      const tracks = await tracksFromVideo(video, settings);
+      if (!video || signal?.aborted) return null;
+      const tracks = await tracksFromVideo(video, settings, signal);
       if (tracks?.cues?.length) return tracks;
       const hooked = fromCaptured(settings);
       if (hooked?.cues?.length) return hooked;

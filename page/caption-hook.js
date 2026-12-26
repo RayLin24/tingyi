@@ -1,18 +1,22 @@
 (function () {
   if (window.__tingyiCaptionHook) return;
   window.__tingyiCaptionHook = true;
+  try {
+    if (document?.documentElement?.dataset) document.documentElement.dataset.tingyiCaptionHook = "1";
+  } catch { /* ignore */ }
   const pattern = /caption|subtitle|\.vtt(\?|$)|\.srt(\?|$)|\.ass(\?|$)|\.ssa(\?|$)|aisubtitle|timedtext/i;
 
   function postOrigin() {
     return location.origin && location.origin !== "null" ? location.origin : "*";
   }
 
-  function consider(url, text) {
+  function consider(url, text, sourceUrl = "") {
     const href = String(url || "");
-    if (!pattern.test(href)) return;
+    const originHref = String(sourceUrl || "");
+    if (!pattern.test(href) && !(originHref && pattern.test(originHref))) return;
     if (!text || text.length < 8 || text.length > 1500000) return;
     try {
-      window.postMessage({ source: "tingyi", type: "caption-file", url: href, text: String(text) }, postOrigin());
+      window.postMessage({ source: "tingyi", type: "caption-file", url: href || originHref, text: String(text) }, postOrigin());
     } catch {
       /* Ignore frames that disallow postMessage. */
     }
@@ -39,7 +43,7 @@
         const url = typeof input === "string" ? input : (input?.url || (input instanceof URL ? input.href : ""));
         const finalUrl = response?.url || url;
         if (response?.ok && (pattern.test(String(url)) || pattern.test(String(finalUrl)))) {
-          response.clone().text().then((text) => consider(finalUrl, text)).catch(() => {});
+          response.clone().text().then((text) => consider(finalUrl, text, url)).catch(() => {});
         }
       } catch {
         /* Ignore bodies that cannot be cloned. */
@@ -63,7 +67,7 @@
           const finalUrl = this.responseURL || href;
           if (!pattern.test(finalUrl) && !pattern.test(href)) return;
           const body = readXhrBody(this);
-          if (body) consider(finalUrl, body);
+          if (body) consider(finalUrl, body, href);
         } catch {
           /* Binary or unreadable responses are ignored. */
         }

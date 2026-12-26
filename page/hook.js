@@ -22,21 +22,40 @@
     return location.origin && location.origin !== "null" ? location.origin : "*";
   }
 
+  const RESERVED_IDS = new Set(["videoseries", "streams", "live_stream", "feed", "channel", "results", "watch", "shorts", "embed", "live"]);
+
   function validId(value) {
     const id = String(value || "").trim();
-    return /^[\w-]{4,}$/.test(id) ? id : "";
+    if (!/^[\w-]{4,}$/.test(id) || RESERVED_IDS.has(id.toLowerCase())) return "";
+    return id;
+  }
+
+  function isShort() {
+    return /^\/shorts(?:\/|$)/i.test(String(location.pathname || ""));
+  }
+
+  function visibleHtml5Player() {
+    const nodes = safeCall(() => [...(document.querySelectorAll?.(".html5-video-player") || [])]) || [];
+    for (const node of nodes) {
+      const box = safeCall(() => node.getBoundingClientRect?.());
+      if (box && box.width > 0 && box.height > 0) return node;
+    }
+    return document.querySelector?.(".html5-video-player") || null;
   }
 
   function playerEl() {
-    return location.pathname.startsWith("/shorts/")
-      ? document.querySelector("ytd-reel-video-renderer[is-active] #shorts-player") || document.querySelector("#shorts-player")
-      : document.querySelector("#movie_player") || document.querySelector(".html5-video-player");
+    if (isShort()) {
+      return document.querySelector?.("ytd-reel-video-renderer[is-active] #shorts-player")
+        || document.querySelector?.("#shorts-player")
+        || visibleHtml5Player();
+    }
+    return document.querySelector?.("#movie_player") || document.querySelector?.(".html5-video-player") || null;
   }
 
   function videoId() {
     try {
       const url = new URL(location.href);
-      const host = url.hostname.replace(/^www\./, "");
+      const host = url.hostname.replace(/^www\./, "").toLowerCase();
       const parts = url.pathname.split("/").filter(Boolean);
       if (host === "youtu.be") return validId(parts[0]);
       const queryId = validId(url.searchParams.get("v"));
@@ -46,6 +65,7 @@
     const player = playerEl();
     return validId(player?.getAttribute?.("data-video-id"))
       || validId(safeCall(() => player?.getVideoData?.()?.video_id))
+      || validId(safeCall(() => player?.getPlayerResponse?.()?.videoDetails?.videoId))
       || "";
   }
 
@@ -258,6 +278,9 @@
   function publish() {
     const id = videoId();
     if (!id) return;
+    try {
+      if (document?.documentElement?.dataset) document.documentElement.dataset.tingyiVideoId = id;
+    } catch { /* ignore */ }
     window.postMessage({
       source: "tingyi",
       type: "tracks",
@@ -373,7 +396,7 @@
           safeCall(() => player.setOption("captions", "track", target));
           got = await waiting;
         }
-        if (!got && !ccWasPressed && ccBtn && videoId() === id) {
+        if (!got && !ccWasPressed && ccBtn && ccBtn.getAttribute?.("aria-pressed") !== "true" && videoId() === id) {
           const waiting = waitForCapture(id, 1200);
           clickedCc = true;
           safeCall(() => ccBtn.click());
@@ -384,7 +407,8 @@
         if (videoId() === id) {
           if (clickedCc && ccBtn?.getAttribute?.("aria-pressed") === "true") {
             safeCall(() => ccBtn.click());
-          } else if (changedTrack) {
+          }
+          if (changedTrack) {
             if (!hadActive && !ccWasPressed) {
               safeCall(() => player.setOption?.("captions", "track", {}));
             } else if (hadActive) {

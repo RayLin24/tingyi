@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,8 +19,15 @@ function collectJsFiles(dir, out = []) {
   return out.sort();
 }
 
-function checkGenericFilesParity() {
-  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+function readManifestSafe() {
+  try {
+    return { manifest: JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")), error: null };
+  } catch (error) {
+    return { manifest: null, error: `manifest.json 解析失败: ${error?.message || String(error)}` };
+  }
+}
+
+function checkGenericFilesParity(manifest) {
   const multiEntry = (manifest.content_scripts || []).find((entry) => (entry.js || []).includes("content/sites/multi.js"));
   const bgSource = readFileSync(join(root, "background.js"), "utf8");
   const match = bgSource.match(/const\s+GENERIC_FILES\s*=\s*\[([\s\S]*?)\];/);
@@ -34,10 +42,44 @@ function checkGenericFilesParity() {
   return [];
 }
 
+function checkKnownDubHostParity(manifest) {
+  const sandbox = { URL };
+  sandbox.globalThis = sandbox;
+  for (const rel of ["lib/catalog.js", "lib/languages.js", "lib/settings.js"]) {
+    vm.runInNewContext(readFileSync(join(root, rel), "utf8"), sandbox, { filename: rel });
+  }
+  const knownDubHost = sandbox.TingyiSettings?.knownDubHost;
+  if (typeof knownDubHost !== "function") return ["无法加载 TingyiSettings.knownDubHost"];
+  const missing = [];
+  for (const entry of manifest.content_scripts || []) {
+    for (const pattern of entry.matches || []) {
+      const m = String(pattern).match(/^(?:\*|https?):\/\/([^/]+)\//i);
+      if (!m) continue;
+      const hostPattern = m[1].toLowerCase();
+      const samples = hostPattern.startsWith("*.")
+        ? [hostPattern.slice(2), `www.${hostPattern.slice(2)}`]
+        : [hostPattern];
+      for (const sample of samples) {
+        if (!knownDubHost(sample)) {
+          missing.push(`manifest.json content_scripts 域名 ${sample} (来自 ${pattern}) 未被 TingyiSettings.knownDubHost 识别`);
+        }
+      }
+    }
+  }
+  return [...new Set(missing)];
+}
+
 const errors = [];
-const audit = validateExtensionFiles(root);
-if (!audit.ok) errors.push(...audit.errors);
-errors.push(...checkGenericFilesParity());
+const { manifest, error: manifestError } = readManifestSafe();
+let audit = { ok: false, errors: [], manifest: null, referenced: [] };
+if (manifestError) {
+  errors.push(manifestError);
+} else {
+  audit = validateExtensionFiles(root);
+  if (!audit.ok) errors.push(...audit.errors);
+  errors.push(...checkGenericFilesParity(manifest));
+  errors.push(...checkKnownDubHostParity(manifest));
+}
 
 const jsFiles = collectJsFiles(root);
 for (const file of jsFiles) {

@@ -35,9 +35,19 @@ function cosine(left, right) {
   return denom ? dot / denom : 0;
 }
 
+let inferChain = Promise.resolve();
+
+function withInferLock(task) {
+  const run = inferChain.then(task, task);
+  inferChain = run.catch(() => {});
+  return run;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "topics-offscreen") return undefined;
-  load().then(async (model) => {
+  const pairs = Array.isArray(message.pairs) ? message.pairs.slice(0, 500) : [];
+  withInferLock(async () => {
+    const model = await load();
     const scores = [];
     const vectors = new Map();
     const embed = async (raw) => {
@@ -49,12 +59,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       return vectors.get(text);
     };
-    for (const pair of message.pairs || []) {
+    for (const pair of pairs) {
       const left = await embed(pair?.[0]);
       const right = await embed(pair?.[1]);
       scores.push(cosine(left, right));
     }
-    sendResponse({ ok: true, scores });
-  }).catch((error) => sendResponse({ ok: false, error: error?.message || String(error), scores: [] }));
+    return { ok: true, scores };
+  })
+    .then((result) => sendResponse(result))
+    .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), scores: [] }));
   return true;
 });
+
+globalThis.__tingyiTopicsReady = true;
+if (typeof globalThis.dispatchEvent === "function" && typeof Event === "function") {
+  globalThis.dispatchEvent(new Event("tingyi-topics-ready"));
+}
