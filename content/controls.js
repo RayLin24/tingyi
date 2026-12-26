@@ -80,10 +80,10 @@
       '</div>',
       popup ? '' : '<button type="button" class="ty-icon ty-adjust" data-adjust aria-expanded="false" aria-label="字幕字号和位置" title="字幕字号和位置">' + icon("adjust") + '</button>',
       '</div><div class="ty-sliders" data-sliders>' + range("size", "字号", 12, 40) + range("pos", "位置", 0, 40) + '</div></section>',
-      '<footer class="ty-foot"><button type="button" data-style>' + icon("translate") + '<span></span>' + icon("down") + '</button>',
+      '<footer class="ty-foot"><button type="button" data-style aria-expanded="false" aria-haspopup="dialog" aria-label="翻译偏好">' + icon("translate") + '<span></span>' + icon("down") + '</button>',
       '<button type="button" data-open="glossary">' + icon("terms") + '术语表' + icon("right") + '</button></footer>',
       popup ? '<div class="ty-pref-io"><button type="button" data-export>导出设置</button><button type="button" data-import>导入设置</button><input data-import-file type="file" accept="application/json,.json" hidden></div>' : '',
-      '</div><div class="ty-pop" data-pop hidden></div><div class="ty-sheet" data-sheet hidden></div>',
+      '</div><div class="ty-pop" data-pop role="dialog" aria-modal="true" hidden></div><div class="ty-sheet" data-sheet role="dialog" aria-modal="true" hidden></div>',
     ].join("");
     const $ = (selector) => container.querySelector(selector);
     const main = $(".ty-main");
@@ -99,14 +99,24 @@
     ];
     let settings = { ...root.TingyiLang.DEFAULTS };
     let lastTrigger = null;
+    let lastSheetFocus = null;
+    let activeSheetSync = null;
     let sheetVersion = 0;
     let previewId = 0;
     let previewButton = null;
+    let previewTimer = 0;
+    let previewSavedStatus = null;
+    let previewRestoreTimer = 0;
     let audio = null;
     let playingSystem = false;
     let currentStatus = ["配音已关闭", "info"];
 
-    function setStatus(text, kind = "info") {
+    function setStatus(text, kind = "info", fromPreviewFail = false) {
+      if (!fromPreviewFail) {
+        clearTimeout(previewRestoreTimer);
+        previewRestoreTimer = 0;
+        previewSavedStatus = null;
+      }
       currentStatus = [text, kind];
       const status = $("[data-status-text]");
       const short = !popup && text && text.replace(/^配音已就绪 · 播放后继续$/, "就绪 · 等待播放")
@@ -114,10 +124,18 @@
       status.textContent = short || text || "已就绪";
       status.title = text || "";
       statusNode.dataset.kind = kind;
+      if (!sheet.hidden) {
+        const mirror = sheet.querySelector("[data-sheet-status]");
+        if (mirror && text) {
+          mirror.textContent = text;
+          mirror.dataset.kind = kind;
+          mirror.hidden = false;
+        }
+      }
     }
 
     function setAction(enabled, customText) {
-      action.setAttribute("aria-pressed", String(enabled));
+      if (!popup) action.setAttribute("aria-pressed", String(enabled));
       action.classList.toggle("is-on", enabled);
       if (!popup) {
         action.title = (enabled ? "停止配音" : "开始配音") + " (Shift+D)";
@@ -130,6 +148,7 @@
     function paint(key, value, unit) {
       const input = $("[data-" + key + "]");
       input.value = String(value);
+      input.setAttribute("aria-valuetext", value + unit);
       input.style.setProperty("--pct", ((value - input.min) / (input.max - input.min)) * 100 + "%");
       $("[data-" + key + "-label]").textContent = value + unit;
     }
@@ -152,9 +171,35 @@
         if (gender) node.disabled = !root.TingyiLang.byCode(settings.targetLang).voices.some((item) => item.gender === gender);
       });
       $("[data-style] span").textContent = settings.translationStyle === "literal" ? "原句翻译" : "自然配音";
-      if (adjust) adjust.disabled = settings.subtitleMode === "off";
+      if (adjust) {
+        adjust.disabled = settings.subtitleMode === "off";
+        if (settings.subtitleMode === "off") adjust.setAttribute("aria-expanded", "false");
+      }
       $("[data-sliders]").hidden = settings.subtitleMode === "off" || (!popup && adjust.getAttribute("aria-expanded") !== "true");
       for (const [key, field, unit] of ranges) paint(key, settings[field], unit);
+      if (!sheet.hidden) activeSheetSync?.();
+    }
+
+    function focusablesIn(dialog) {
+      return [...dialog.querySelectorAll(
+        'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )].filter((node) => !node.closest("[hidden]") && (node.offsetParent !== null || node === document.activeElement));
+    }
+
+    function trapTab(dialog, event) {
+      if (event.key !== "Tab" || dialog.hidden) return;
+      const items = focusablesIn(dialog);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
     }
 
     function closePop() {
@@ -164,16 +209,20 @@
       pop.replaceChildren();
       main.inert = false;
       lastTrigger?.setAttribute("aria-expanded", "false");
-      lastTrigger?.focus({ preventScroll: true });
+      if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
       lastTrigger = null;
     }
 
     function closeSheet() {
       if (sheet.hidden) return;
       sheetVersion++;
+      activeSheetSync = null;
       sheet.hidden = true;
       sheet.replaceChildren();
       main.inert = false;
+      const target = lastSheetFocus;
+      lastSheetFocus = null;
+      if (target?.isConnected) target.focus({ preventScroll: true });
       options.onPlace?.();
     }
 
@@ -199,6 +248,7 @@
       lastTrigger = trigger;
       trigger.setAttribute("aria-expanded", "true");
       main.inert = true;
+      pop.setAttribute("aria-label", title);
       pop.hidden = false;
       pop.replaceChildren();
       return heading(pop, title, closePop);
@@ -255,22 +305,25 @@
             voices.sort((a, b) => group(a) - group(b));
             if (voices.length) fragment.append(el("div", "ty-kicker", label(item.code)));
             for (const voice of voices) {
-              const unavailable = root.TingyiLang.voiceFailed?.(voice.id);
+              const unavailable = Boolean(root.TingyiLang.voiceFailed?.(voice.id));
               const gender = unavailable ? "暂不可用" : voice.system ? "系统" : voice.gender === "female" ? "女声" : "男声";
+              const baseName = voice.system ? voice.name : (voice.region ? `${voice.name} · ${voice.region}` : voice.name);
               const row = el("div", "ty-voice-item");
               const listen = button("", "ty-icon ty-listen", () => previewVoice(listen, voice.id, item.code), "play");
               listen.title = "试听" + voice.name;
               listen.setAttribute("aria-label", listen.title);
               if (unavailable) listen.disabled = true;
-              row.append(choice(voice.system ? voice.name : root.TingyiLang.voiceLabel(voice), gender, voice.id === settings.voice, () => {
+              const pickBtn = choice(baseName, gender, voice.id === settings.voice, () => {
                 if (unavailable) return;
                 selectVoice(voice, item.code);
-              }), listen);
+              });
+              if (unavailable) pickBtn.disabled = true;
+              row.append(pickBtn, listen);
               fragment.append(row);
             }
           }
         } else {
-          if (kind === "source" && "自动检测识别 auto".includes(q)) {
+          if (kind === "source" && (!q || "自动识别 自动检测 auto".includes(q))) {
             fragment.append(choice("自动识别", "根据视频字幕判断", active === "auto", () => options.onChange?.({ sourceLang: "auto" })));
           }
           const popular = ["zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "zh-HK", "en-GB", "fr-FR", "es-ES", "de-DE"];
@@ -295,12 +348,51 @@
       search.addEventListener("keydown", (event) => {
         if (event.key === "ArrowDown") {
           event.preventDefault();
-          list.querySelector("button")?.focus();
+          list.querySelector("button:not(:disabled)")?.focus();
         }
-        if (event.key === "Enter" && !event.isComposing) list.querySelector(".ty-choice")?.click();
+        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+          list.querySelector(".ty-choice:not(:disabled)")?.click();
+        }
+      });
+      list.addEventListener("keydown", (event) => {
+        if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        const target = event.target;
+        if (event.key === "ArrowRight") {
+          const listen = target.closest(".ty-voice-item")?.querySelector(".ty-listen:not(:disabled)");
+          if (listen && target !== listen) {
+            event.preventDefault();
+            listen.focus();
+          }
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          const pickBtn = target.closest(".ty-voice-item")?.querySelector(".ty-choice:not(:disabled)");
+          if (pickBtn && target !== pickBtn) {
+            event.preventDefault();
+            pickBtn.focus();
+          }
+          return;
+        }
+        const choices = [...list.querySelectorAll(".ty-choice:not(:disabled)")];
+        if (!choices.length) return;
+        const current = target.closest(".ty-choice") || target.closest(".ty-voice-item")?.querySelector(".ty-choice:not(:disabled)");
+        const idx = choices.indexOf(current);
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          const next = choices[Math.min(choices.length - 1, idx + 1)] || choices[0];
+          next.focus();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          if (idx <= 0) search.focus();
+          else choices[idx - 1].focus();
+        }
       });
       draw();
-      if (kind === "voice") root.TingyiLang.attachSystemVoices().then(() => { if (list.isConnected) draw(); });
+      if (kind === "voice") {
+        root.TingyiLang.attachSystemVoices().then((added) => {
+          if (Array.isArray(added) && added.length && list.isConnected) draw();
+        });
+      }
       search.focus({ preventScroll: true });
     }
 
@@ -321,6 +413,8 @@
 
     function stopPreview() {
       previewId++;
+      clearTimeout(previewTimer);
+      previewTimer = 0;
       if (audio) { audio.pause(); audio = null; }
       if (previewSource) {
         try { previewSource.onended = null; previewSource.stop(); } catch { /* already stopped */ }
@@ -386,23 +480,37 @@
         if (control !== audition) {
           const count = pop.querySelector(".ty-subhead small");
           if (count) {
-            const label = count.textContent;
+            const saved = count.dataset.savedCount || count.textContent;
+            count.dataset.savedCount = saved;
             count.textContent = "暂时无法试听";
-            setTimeout(() => { if (count.textContent === "暂时无法试听") count.textContent = label; }, 3000);
+            setTimeout(() => {
+              if (count.textContent === "暂时无法试听") count.textContent = count.dataset.savedCount || saved;
+            }, 3000);
           }
           return;
         }
-        const previous = currentStatus;
-        setStatus("音色暂时无法试听", "error");
+        if (!previewSavedStatus) previewSavedStatus = [...currentStatus];
+        clearTimeout(previewRestoreTimer);
+        setStatus("音色暂时无法试听", "error", true);
         const failed = currentStatus;
-        setTimeout(() => { if (failed === currentStatus) setStatus(...previous); }, 3000);
+        previewRestoreTimer = setTimeout(() => {
+          previewRestoreTimer = 0;
+          const restore = previewSavedStatus;
+          previewSavedStatus = null;
+          if (restore && failed === currentStatus) setStatus(...restore);
+        }, 3000);
       };
       try {
         if (selected.startsWith("system:")) {
           playingSystem = true;
           const res = await chrome.runtime.sendMessage({ type: "system-tts-speak", lang: language.code, voiceName: selected.slice(7), text, rate: 1, volume: 0.85 });
+          if (id !== previewId) return;
           if (!res?.ok) return fail();
-          setTimeout(() => { if (previewId === id) stopPreview(); }, 5200);
+          if (res.ended) {
+            stopPreview();
+            return;
+          }
+          previewTimer = setTimeout(() => { if (previewId === id) stopPreview(); }, 5200);
         } else {
           const res = await chrome.runtime.sendMessage({ type: "tts", voice: selected, text });
           if (id !== previewId) return;
@@ -429,9 +537,13 @@
       } catch { fail(); }
     }
     function openSheet(title, back = closeSheet) {
+      if (sheet.hidden && !lastSheetFocus && document.activeElement instanceof HTMLElement) {
+        lastSheetFocus = document.activeElement;
+      }
       closePop();
       stopPreview();
       sheetVersion++;
+      activeSheetSync = null;
       if (!popup) {
         const host = container.parentElement || document.body;
         if (sheet.parentElement !== host) host.append(sheet);
@@ -440,6 +552,7 @@
       } else {
         main.inert = true;
       }
+      sheet.setAttribute("aria-label", title);
       sheet.hidden = false;
       sheet.replaceChildren();
       const header = heading(sheet, title, back);
@@ -448,8 +561,12 @@
         close.setAttribute("aria-label", "关闭");
         header.append(close);
       }
+      const statusMirror = el("div", "ty-sheet-status");
+      statusMirror.dataset.sheetStatus = "";
+      statusMirror.setAttribute("role", "status");
+      statusMirror.hidden = true;
       const body = el("div", "ty-list");
-      sheet.append(body);
+      sheet.append(statusMirror, body);
       requestAnimationFrame(() => options.onPlace?.());
       return body;
     }
@@ -470,6 +587,7 @@
         row.dataset.tool = key;
         list.append(row);
       }
+      list.querySelector("button")?.focus({ preventScroll: true });
     }
 
     function openTranscript() {
@@ -480,7 +598,7 @@
         list.append(el("p", "ty-empty", "开启配音后，可以在这里查看字幕、修订译文并跳转播放。"));
         return;
       }
-      let at = Math.max(0, index);
+      let at = Number.isInteger(index) ? Math.max(0, Math.min(rows.length - 1, index)) : 0;
       let revision = 0;
       const searchBar = el("div", "ty-search");
       searchBar.innerHTML = icon("search");
@@ -514,7 +632,7 @@
       });
       const actions = el("div", "ty-row ty-apply");
       actions.append(replay, restore, apply);
-      async function draw(pos) {
+      async function draw(pos, focusEditor = false) {
         if (!rows[pos]) return;
         const id = ++revision;
         at = pos;
@@ -532,6 +650,7 @@
         restore.hidden = !row.correction;
         apply.disabled = true;
         translation.placeholder = "输入这句的译文";
+        if (focusEditor) translation.focus({ preventScroll: true });
         if (!translation.value && options.readLine) {
           translation.placeholder = "正在翻译这句…";
           const value = await options.readLine(row).catch(() => "");
@@ -543,7 +662,9 @@
       }
       translation.addEventListener("input", () => {
         revision++;
-        apply.disabled = !translation.value.trim() || translation.value.trim() === rows[at].translated;
+        const norm = translation.value.replace(/\s+/g, " ").trim();
+        const baseline = String(rows[at].correction || rows[at].translated || "").replace(/\s+/g, " ").trim();
+        apply.disabled = !norm || norm === baseline;
       });
       search.addEventListener("input", () => {
         const q = search.value.toLowerCase().trim();
@@ -553,9 +674,9 @@
         if (!q) return;
         const results = [];
         rows.forEach((row, i) => {
-          const lines = [row.original || row.text, row.correction || row.translated || row.text];
-          const line = lines.find((line) => line.toLowerCase().includes(q));
-          if (line) results.push({ line, i });
+          const lines = [row.original || row.text, row.correction || row.translated || row.text].filter(Boolean);
+          const line = lines.find((item) => String(item).toLowerCase().includes(q));
+          if (line) results.push({ line: String(line), i });
         });
         if (!results.length) {
           matches.append(el("p", "ty-empty", "没有找到匹配的字幕"));
@@ -563,13 +684,19 @@
         }
         matches.append(el("p", "ty-note", "找到 " + results.length + " 句" + (results.length > 50 ? "，显示前 50 句" : "")));
         for (const { line, i } of results.slice(0, 50)) {
-          const hit = button("", "ty-choice ty-hit", () => draw(i));
+          const hit = button("", "ty-choice ty-hit", () => draw(i, true));
           hit.append(el("small", "", root.TingyiNotes.clock(rows[i].start)), el("span", "", line));
           matches.append(hit);
         }
       });
       search.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && !event.isComposing) matches.querySelector("button")?.click();
+        if (event.key === "ArrowDown" && !matches.hidden) {
+          event.preventDefault();
+          matches.querySelector("button:not(:disabled)")?.focus();
+        }
+        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+          matches.querySelector("button:not(:disabled)")?.click();
+        }
       });
       editor.append(navigation, time, source, translation, actions,
         el("p", "ty-note", "修改仅对本次配音生效。常用译法可加入术语表。"));
@@ -605,10 +732,23 @@
         }
       } else {
         const bar = el("div", "ty-row ty-export");
+        const pdfBtn = button("PDF", "ty-do", async () => {
+          if (pdfBtn.disabled) return;
+          pdfBtn.disabled = true;
+          pdfBtn.setAttribute("aria-busy", "true");
+          try {
+            await options.openPdf?.(study);
+          } finally {
+            if (pdfBtn.isConnected) {
+              pdfBtn.disabled = false;
+              pdfBtn.removeAttribute("aria-busy");
+            }
+          }
+        });
         bar.append(
           button("Markdown", "ty-do", () => options.copyText?.(study.markdown)),
           button("Word", "ty-do", () => options.downloadWord?.(study)),
-          button("PDF", "ty-do", () => options.openPdf?.(study)),
+          pdfBtn,
         );
         const preview = el("div", "ty-md");
         preview.lang = "zh-CN";
@@ -621,6 +761,7 @@
     function openGlossary() {
       const list = openSheet("术语表", popup ? closeSheet : openMenu);
       const form = el("form", "ty-form");
+      form.noValidate = true;
       const source = el("input", "");
       const target = el("input", "");
       source.placeholder = "原文";
@@ -637,6 +778,7 @@
 
       const metaRow = el("div", "ty-row ty-glossary-meta");
       const hint = el("p", "ty-note");
+      hint.setAttribute("role", "status");
       const bulkToggle = button("批量粘贴", "ty-link", () => {
         bulkBox.hidden = !bulkBox.hidden;
         bulkToggle.setAttribute("aria-expanded", String(!bulkBox.hidden));
@@ -656,6 +798,7 @@
       const bulkCancel = button("收起", "ty-plain", () => {
         bulkBox.hidden = true;
         bulkToggle.setAttribute("aria-expanded", "false");
+        bulkToggle.focus({ preventScroll: true });
       });
       const bulkApply = button("批量导入", "ty-do", () => {
         const result = root.TingyiSettings.parseGlossaryText(bulkArea.value, settings.glossary, 80);
@@ -665,10 +808,12 @@
             : "未识别到有效术语，请用「原文=译法」格式每行一条。");
           return;
         }
+        filterInput.value = "";
         save(result.glossary);
         bulkArea.value = "";
         bulkBox.hidden = true;
         bulkToggle.setAttribute("aria-expanded", "false");
+        bulkToggle.focus({ preventScroll: true });
         const parts = [];
         if (result.added) parts.push(`新增 ${result.added} 条`);
         if (result.updated) parts.push(`更新 ${result.updated} 条`);
@@ -720,13 +865,14 @@
       function draw() {
         terms.replaceChildren();
         const glossary = settings.glossary || [];
+        if (!glossary.length && filterInput.value) filterInput.value = "";
         drawHint();
         const q = filterInput.value.trim().toLowerCase();
         filterBar.hidden = glossary.length <= 5 && !q;
         const visible = q
           ? glossary.filter((item) => item.source.toLowerCase().includes(q) || item.target.toLowerCase().includes(q))
           : glossary;
-        for (const term of visible) {
+        visible.forEach((term, visibleIndex) => {
           const row = el("div", "ty-term");
           const edit = button(term.source + " → " + term.target, "ty-term-edit", () => {
             source.value = term.source;
@@ -736,11 +882,14 @@
           const remove = button("", "ty-icon", () => {
             save(settings.glossary.filter((item) => item.source.toLowerCase() !== term.source.toLowerCase()));
             flashHint(`已移除「${term.source}」。`);
+            const edits = [...terms.querySelectorAll(".ty-term-edit")];
+            const nextFocus = edits[Math.min(visibleIndex, edits.length - 1)] || source;
+            nextFocus.focus({ preventScroll: true });
           }, "x");
           remove.setAttribute("aria-label", "移除 " + term.source);
           row.append(edit, remove);
           terms.append(row);
-        }
+        });
         if (!glossary.length) {
           terms.append(el("p", "ty-empty", "例如把 GPU 译成“显卡”，后续翻译会沿用这个译法。"));
         } else if (!visible.length) {
@@ -752,19 +901,25 @@
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const row = { source: source.value.trim(), target: target.value.trim() };
-        if (!row.source || !row.target) return;
+        if (!row.source || !row.target) {
+          flashHint("请输入原文和固定译法。");
+          (!row.source ? source : target).focus();
+          return;
+        }
         const existed = settings.glossary.some((term) => term.source.toLowerCase() === row.source.toLowerCase());
         const glossary = settings.glossary.filter((term) => term.source.toLowerCase() !== row.source.toLowerCase());
         if (glossary.length >= 80) {
           flashHint("已达到 80 条上限，请先移除不再使用的术语。");
           return;
         }
+        filterInput.value = "";
         save([row, ...glossary]);
         flashHint(existed ? `已更新「${row.source}」→「${row.target}」。` : `已保存「${row.source}」→「${row.target}」。`);
         source.value = "";
         target.value = "";
         source.focus();
       });
+      activeSheetSync = () => { if (terms.isConnected) draw(); };
       list.append(form, metaRow, bulkBox, filterBar, terms);
       draw();
       source.focus({ preventScroll: true });
@@ -816,18 +971,45 @@
     });
     if (!popup) action.addEventListener("click", () => options.onToggle?.());
     audition.addEventListener("click", () => previewVoice());
+    const onDocKeyDown = (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape" && dismiss()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    if (popup) document.addEventListener("keydown", onDocKeyDown);
     for (const host of [container, sheet]) {
       for (const type of ["pointerdown", "mousedown", "click", "dblclick", "keydown", "keyup", "wheel"]) {
         host.addEventListener(type, (event) => {
-          if (popup && type === "keydown" && event.key === "Escape" && dismiss()) event.preventDefault();
+          if (type === "keydown") {
+            if (!pop.hidden) trapTab(pop, event);
+            else if (!sheet.hidden) trapTab(sheet, event);
+            if (popup && !event.isComposing && event.keyCode !== 229 && event.key === "Escape" && dismiss()) {
+              event.preventDefault();
+            }
+          }
           event.stopPropagation();
         });
       }
     }
     if (popup) container.hidden = false;
     update(settings);
-    return { update, setStatus, setAction, closePop, closeSheet, open, dismiss, stopPreview,
-      element: container, sheet, destroy() { stopPreview(); sheet.remove(); } };
+    return {
+      update, setStatus, setAction, closePop, closeSheet, open, dismiss, stopPreview,
+      element: container, sheet,
+      destroy() {
+        stopPreview();
+        clearTimeout(previewRestoreTimer);
+        previewRestoreTimer = 0;
+        if (previewCtx) {
+          try { previewCtx.close?.(); } catch { /* ignore */ }
+          previewCtx = null;
+        }
+        if (popup) document.removeEventListener("keydown", onDocKeyDown);
+        sheet.remove();
+      },
+    };
   }
 
   root.TingyiControls = { mount, icon, label };

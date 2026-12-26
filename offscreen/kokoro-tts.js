@@ -52,15 +52,25 @@ function withInferLock(task) {
   return run;
 }
 
+const KOKORO_VOICE_RE = /^[a-z]{2}_[a-z0-9_]+$/i;
+
 async function speak(text, voiceId) {
   const spoken = String(text || "").trim();
   if (!spoken) throw new Error("没有可朗读的文本");
   const voice = String(voiceId || "jf_alpha").replace(/^kokoro:/, "") || "jf_alpha";
+  if (!KOKORO_VOICE_RE.test(voice)) throw new Error("不支持的本机日语音色");
   const tokens = (await tokenizer()).tokenize(spoken);
   const phonemes = globalThis.TingyiJaPhoneme.phonemizeReadings(tokens);
   if (!phonemes) throw new Error("这句话没有读出日语音素");
   const tts = await model();
+  if (tts?.voices && typeof tts.voices === "object" && !Object.prototype.hasOwnProperty.call(tts.voices, voice)) {
+    throw new Error("不支持的本机日语音色");
+  }
   const { input_ids: ids } = tts.tokenizer(phonemes, { truncation: true });
+  const tokenCount = Array.isArray(ids?.dims)
+    ? (ids.dims.at(-1) ?? 0)
+    : (Array.isArray(ids) ? ids.length + 2 : 0);
+  if (tokenCount <= 2) throw new Error("这句话没有读出有效的日语音素");
   // ONNX Runtime Web rejects overlapping runs on the same WASM session.
   const audio = await withInferLock(() => tts.generate_from_ids(ids, { voice, speed: 1 }));
   const wav = new Uint8Array(audio.toWav());

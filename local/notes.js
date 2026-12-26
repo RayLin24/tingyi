@@ -1,8 +1,10 @@
 const doc = document.querySelector("#doc");
 const statusNode = document.querySelector("[data-note-status]");
 
-function setStatus(text = "") {
-  if (statusNode) statusNode.textContent = text;
+function setStatus(text = "", kind = "info") {
+  if (!statusNode) return;
+  statusNode.textContent = text;
+  statusNode.dataset.kind = kind;
 }
 
 function downloadBytes(filename, bytes, type) {
@@ -10,8 +12,11 @@ function downloadBytes(filename, bytes, type) {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
+  link.style.display = "none";
+  document.body.append(link);
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 chrome.storage.session.get("tingyiNotes").catch(() => ({})).then((stored) => {
@@ -26,11 +31,13 @@ chrome.storage.session.get("tingyiNotes").catch(() => ({})).then((stored) => {
   if (!hasNotes) {
     if (wordBtn) wordBtn.disabled = true;
     if (pdfBtn) pdfBtn.disabled = true;
-    setStatus("当前没有可导出的笔记内容");
+    setStatus("当前没有可导出的笔记内容", "info");
     return;
   }
+  if (wordBtn) wordBtn.disabled = false;
+  if (pdfBtn) pdfBtn.disabled = false;
 
-  wordBtn.addEventListener("click", () => {
+  wordBtn?.addEventListener("click", () => {
     try {
       const filename = TingyiNotes.safeFilename(title, "听译笔记", "docx");
       downloadBytes(
@@ -38,30 +45,32 @@ chrome.storage.session.get("tingyiNotes").catch(() => ({})).then((stored) => {
         TingyiNotes.toDocx(notes.markdown || "", title),
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       );
-      setStatus("已开始下载 Word");
+      setStatus("已开始下载 Word", "info");
     } catch (error) {
-      setStatus(globalThis.TingyiErrors?.friendly(error, "Word 导出失败，请重试") || "Word 导出失败，请重试");
+      setStatus(globalThis.TingyiErrors?.friendly(error, "Word 导出失败，请重试") || "Word 导出失败，请重试", "error");
     }
   });
 
   let pdfBusy = false;
-  pdfBtn.addEventListener("click", async () => {
+  pdfBtn?.addEventListener("click", async () => {
     if (pdfBusy) return;
     pdfBusy = true;
     pdfBtn.disabled = true;
+    pdfBtn.setAttribute("aria-busy", "true");
     const prev = pdfBtn.textContent;
     pdfBtn.textContent = "正在生成 PDF…";
-    setStatus("");
+    setStatus("", "info");
     try {
       const filename = TingyiNotes.safeFilename(title, "听译笔记", "pdf");
       const bytes = await TingyiNotes.renderNotesPdf(notes.markdown || "", title);
       downloadBytes(filename, bytes, "application/pdf");
-      setStatus("已开始下载 PDF");
+      setStatus("已开始下载 PDF", "info");
     } catch (error) {
-      setStatus(globalThis.TingyiErrors?.friendly(error, "PDF 导出失败，请重试") || "PDF 导出失败，请重试");
+      setStatus(globalThis.TingyiErrors?.friendly(error, "PDF 导出失败，请重试") || "PDF 导出失败，请重试", "error");
     } finally {
       pdfBusy = false;
       pdfBtn.disabled = false;
+      pdfBtn.removeAttribute("aria-busy");
       pdfBtn.textContent = prev;
     }
   });

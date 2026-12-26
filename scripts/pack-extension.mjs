@@ -10,7 +10,10 @@ import {
 } from "node:fs";
 import { dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { crc32 as nativeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
+import zlib from "node:zlib";
+
+const { deflateRawSync, inflateRawSync } = zlib;
+const nativeCrc32 = typeof zlib.crc32 === "function" ? zlib.crc32 : null;
 
 const ALREADY_COMPRESSED = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".gz", ".zip", ".mp3", ".ogg", ".woff2"]);
 const INCLUDE_ROOTS = [
@@ -27,6 +30,20 @@ const INCLUDE_ROOTS = [
 ];
 const BANNED_FRAGMENTS = ["test/", "docs/", "scripts/", ".git", "README.md", "_metadata/", "node_modules/", ".chrome-profile"];
 const HTML_PAGES = ["popup/popup.html", "local/player.html", "local/notes.html", "offscreen/offscreen.html"];
+const KUROMOJI_DICTS = [
+  "base.dat.gz",
+  "cc.dat.gz",
+  "check.dat.gz",
+  "tid.dat.gz",
+  "tid_map.dat.gz",
+  "tid_pos.dat.gz",
+  "unk.dat.gz",
+  "unk_char.dat.gz",
+  "unk_compat.dat.gz",
+  "unk_invoke.dat.gz",
+  "unk_map.dat.gz",
+  "unk_pos.dat.gz",
+];
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -59,11 +76,18 @@ function dosTimeDate(date) {
 export function buildZip(entries) {
   const locals = [];
   const centrals = [];
+  const seen = new Set();
   let offset = 0;
   const stamp = dosTimeDate(new Date("2026-01-01T00:00:00Z"));
 
   for (const entry of entries) {
     const normalizedName = String(entry.name || "").replaceAll("\\", "/").replace(/^\/+/, "");
+    if (!normalizedName) throw new Error("zip 条目路径不能为空");
+    if (normalizedName.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
+      throw new Error("zip 条目路径不安全: " + normalizedName);
+    }
+    if (seen.has(normalizedName)) throw new Error("zip 条目路径重复: " + normalizedName);
+    seen.add(normalizedName);
     const nameBuf = Buffer.from(normalizedName, "utf8");
     const raw = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data);
     const crc = crc32Bytes(raw);
@@ -133,10 +157,11 @@ export function buildZip(entries) {
 
 export function parseZip(zipBuffer) {
   const buf = Buffer.isBuffer(zipBuffer) ? zipBuffer : Buffer.from(zipBuffer);
+  if (buf.length < 22) throw new Error("无效的 zip 文件：内容过短");
   let eocdAt = -1;
   const minPos = Math.max(0, buf.length - 65557);
   for (let pos = buf.length - 22; pos >= minPos; pos -= 1) {
-    if (buf.readUInt32LE(pos) === 0x06054b50) {
+    if (buf.readUInt32LE(pos) === 0x06054b50 && buf.readUInt16LE(pos + 20) === buf.length - pos - 22) {
       eocdAt = pos;
       break;
     }
@@ -151,6 +176,7 @@ export function parseZip(zipBuffer) {
   const entries = [];
   let cursor = centralOffset;
   for (let i = 0; i < entryCount; i += 1) {
+    if (cursor + 46 > eocdAt) throw new Error("无效的 zip 文件：中央目录截断");
     if (buf.readUInt32LE(cursor) !== 0x02014b50) throw new Error("无效的 zip 文件：中央目录头损坏");
     const method = buf.readUInt16LE(cursor + 10);
     const crc = buf.readUInt32LE(cursor + 16);
@@ -160,6 +186,9 @@ export function parseZip(zipBuffer) {
     const extraLen = buf.readUInt16LE(cursor + 30);
     const commentLen = buf.readUInt16LE(cursor + 32);
     const localOffset = buf.readUInt32LE(cursor + 42);
+    if (cursor + 46 + nameLen + extraLen + commentLen > eocdAt) {
+      throw new Error("无效的 zip 文件：中央目录条目越界");
+    }
     const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
     entries.push({ name, method, crc, compressedSize, uncompressedSize, localOffset });
     cursor += 46 + nameLen + extraLen + commentLen;
@@ -171,10 +200,12 @@ export function parseZip(zipBuffer) {
       const item = entries.find((entry) => entry.name === name);
       if (!item) return null;
       const offset = item.localOffset;
+      if (offset < 0 || offset + 30 > buf.length) throw new Error("本地文件头越界: " + name);
       if (buf.readUInt32LE(offset) !== 0x04034b50) throw new Error("本地文件头损坏: " + name);
       const nameLen = buf.readUInt16LE(offset + 26);
       const extraLen = buf.readUInt16LE(offset + 28);
       const dataStart = offset + 30 + nameLen + extraLen;
+      if (dataStart + item.compressedSize > buf.length) throw new Error("本地文件数据越界: " + name);
       const rawSlice = buf.subarray(dataStart, dataStart + item.compressedSize);
       const data = item.method === 0 ? Buffer.from(rawSlice)
         : item.method === 8 ? inflateRawSync(rawSlice)
@@ -187,7 +218,7 @@ export function parseZip(zipBuffer) {
 }
 
 function walkFiles(baseDir, currentDir = baseDir, list = []) {
-  const items = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const items = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, "en"));
   for (const item of items) {
     const full = join(currentDir, item.name);
     if (item.isDirectory()) {
@@ -228,7 +259,9 @@ export function collectReferencedFiles(root) {
     if (genericBlock) {
       for (const match of genericBlock[1].matchAll(/["']([^"']+)["']/g)) add(match[1]);
     }
-    for (const match of bgSource.matchAll(/importScripts\(\s*["']([^"']+)["']\s*\)/g)) add(match[1]);
+    for (const call of bgSource.matchAll(/\bimportScripts\s*\(([\s\S]*?)\)/g)) {
+      for (const arg of call[1].matchAll(/["']([^"']+)["']/g)) add(arg[1]);
+    }
   }
 
   for (const htmlFile of HTML_PAGES) {
@@ -259,12 +292,21 @@ export function collectReferencedFiles(root) {
     "lib/vendor/ort-wasm-simd.wasm",
     "lib/kokoro/ort-wasm-simd-threaded.jsep.mjs",
     "lib/kokoro/ort-wasm-simd-threaded.jsep.wasm",
-    "lib/kuromoji/dict/base.dat.gz",
+    ...KUROMOJI_DICTS.map((name) => `lib/kuromoji/dict/${name}`),
   ]) {
     add(runtimeAsset);
   }
 
   return [...refs].sort();
+}
+
+function validExtensionVersion(version) {
+  if (typeof version !== "string" || !/^\d+(?:\.\d+){0,3}$/.test(version)) return false;
+  return version.split(".").every((part) => {
+    if (part.length > 1 && part.startsWith("0")) return false;
+    const value = Number(part);
+    return Number.isInteger(value) && value >= 0 && value <= 65535;
+  });
 }
 
 export function validateExtensionFiles(root) {
@@ -276,25 +318,37 @@ export function validateExtensionFiles(root) {
 
   if (manifest.manifest_version !== 3) errors.push("manifest_version 必须是 3");
   if (!manifest.name || !manifest.version) errors.push("manifest 缺少 name 或 version");
+  else if (!validExtensionVersion(manifest.version)) errors.push("manifest version 格式无效: " + manifest.version);
   if (!manifest.background?.service_worker) errors.push("manifest 缺少 background.service_worker");
   if (pkg?.version && pkg.version !== manifest.version) {
     errors.push(`package.json (${pkg.version}) 与 manifest.json (${manifest.version}) 版本号不一致`);
   }
 
   for (const rule of manifest.declarative_net_request?.rule_resources || []) {
-    const rulePath = join(root, rule.path || "");
+    const relPath = typeof rule?.path === "string" ? rule.path.trim() : "";
+    if (!relPath) {
+      errors.push("declarative_net_request 规则缺少有效 path");
+      continue;
+    }
+    const rulePath = join(root, relPath);
     if (!existsSync(rulePath)) {
-      errors.push("declarative_net_request 规则文件缺失: " + rule.path);
+      errors.push("declarative_net_request 规则文件缺失: " + relPath);
       continue;
     }
     try {
       const parsedRules = JSON.parse(readFileSync(rulePath, "utf8"));
+      const ids = new Set();
       if (!Array.isArray(parsedRules) || !parsedRules.length
-        || parsedRules.some((item) => !item || typeof item.id !== "number" || !item.action || !item.condition)) {
-        errors.push("规则文件格式无效: " + rule.path);
+        || parsedRules.some((item) => {
+          if (!item || !Number.isInteger(item.id) || item.id < 1 || !item.action || !item.condition) return true;
+          if (ids.has(item.id)) return true;
+          ids.add(item.id);
+          return false;
+        })) {
+        errors.push("规则文件格式或 ID 无效: " + relPath);
       }
     } catch (error) {
-      errors.push(`规则文件 JSON 解析失败 (${rule.path}): ${error.message}`);
+      errors.push(`规则文件 JSON 解析失败 (${relPath}): ${error.message}`);
     }
   }
 
@@ -325,7 +379,7 @@ export function packExtension(root) {
 
   const stagedFiles = walkFiles(stage);
   const entries = stagedFiles.map((rel) => ({
-    name: `tingyi/${rel}`,
+    name: rel,
     data: readFileSync(join(stage, rel)),
   }));
 
@@ -343,13 +397,12 @@ export function packExtension(root) {
     }
   }
   for (const rel of audit.referenced) {
-    const expected = `tingyi/${rel}`;
-    if (!entryNames.has(expected)) throw new Error("zip 缺少清单引用文件: " + expected);
+    if (!entryNames.has(rel)) throw new Error("zip 缺少清单引用文件: " + rel);
   }
   for (const entry of parsed.entries) {
     parsed.read(entry.name);
   }
-  const roundTripped = parsed.read("tingyi/manifest.json");
+  const roundTripped = parsed.read("manifest.json");
   if (!roundTripped || !roundTripped.equals(readFileSync(join(root, "manifest.json")))) {
     throw new Error("zip 中 manifest.json 校验失败");
   }

@@ -12,29 +12,91 @@ let loading = null;
 let currentModel = "";
 
 const WHISPER_LANGUAGE = {
-  en: "english",
-  ja: "japanese",
-  zh: "chinese",
-  ko: "korean",
-  es: "spanish",
-  fr: "french",
-  de: "german",
-  pt: "portuguese",
-  ru: "russian",
-  it: "italian",
-  hi: "hindi",
+  af: "afrikaans",
+  am: "amharic",
   ar: "arabic",
-  th: "thai",
-  vi: "vietnamese",
+  az: "azerbaijani",
+  be: "belarusian",
+  bg: "bulgarian",
+  bn: "bengali",
+  bs: "bosnian",
+  ca: "catalan",
+  cs: "czech",
+  cy: "welsh",
+  da: "danish",
+  de: "german",
+  el: "greek",
+  en: "english",
+  es: "spanish",
+  et: "estonian",
+  eu: "basque",
+  fa: "persian",
+  fi: "finnish",
+  fil: "tagalog",
+  fr: "french",
+  gl: "galician",
+  gu: "gujarati",
+  he: "hebrew",
+  hi: "hindi",
+  hr: "croatian",
+  hu: "hungarian",
+  hy: "armenian",
   id: "indonesian",
-  tr: "turkish",
+  in: "indonesian",
+  is: "icelandic",
+  it: "italian",
+  iw: "hebrew",
+  ja: "japanese",
+  jv: "javanese",
+  ka: "georgian",
+  kk: "kazakh",
+  km: "khmer",
+  kn: "kannada",
+  ko: "korean",
+  lo: "lao",
+  lt: "lithuanian",
+  lv: "latvian",
+  mk: "macedonian",
+  ml: "malayalam",
+  mn: "mongolian",
+  mr: "marathi",
+  ms: "malay",
+  mt: "maltese",
+  my: "myanmar",
+  nb: "norwegian",
+  ne: "nepali",
   nl: "dutch",
+  no: "norwegian",
+  pa: "punjabi",
   pl: "polish",
+  ps: "pashto",
+  pt: "portuguese",
+  ro: "romanian",
+  ru: "russian",
+  si: "sinhala",
+  sk: "slovak",
+  sl: "slovenian",
+  so: "somali",
+  sq: "albanian",
+  sr: "serbian",
+  su: "sundanese",
+  sv: "swedish",
+  sw: "swahili",
+  ta: "tamil",
+  te: "telugu",
+  th: "thai",
+  tl: "tagalog",
+  tr: "turkish",
   uk: "ukrainian",
+  ur: "urdu",
+  uz: "uzbek",
+  vi: "vietnamese",
+  yue: "chinese",
+  zh: "chinese",
 };
 
 function whisperLanguage(code) {
-  const base = String(code || "").toLowerCase().split("-")[0];
+  const base = String(code || "").trim().toLowerCase().replaceAll("_", "-").split("-")[0];
   return WHISPER_LANGUAGE[base] || "";
 }
 
@@ -83,9 +145,12 @@ function load(language) {
         return loaded;
       }
       disposeQuiet(loaded);
-      return loading || loaded;
+      return loading && loading !== task ? loading : load(language);
     }, (error) => {
-      if (loading === task) loading = null;
+      if (loading === task) {
+        loading = null;
+        currentModel = "";
+      }
       throw error;
     });
     loading = task;
@@ -127,3 +192,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
   return true;
 });
+
+globalThis.__tingyiWhisperReady = true;
+if (typeof globalThis.dispatchEvent === "function" && typeof Event === "function") {
+  globalThis.dispatchEvent(new Event("tingyi-whisper-ready"));
+}

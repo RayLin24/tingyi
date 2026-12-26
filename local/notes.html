@@ -2,22 +2,30 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>听译笔记</title>
   <style>
-    body { margin: 0; font: 16px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1d2127; }
-    header { display: flex; gap: 8px; padding: 12px 16px; background: #e7f6ee; position: sticky; top: 0; }
-    button { border: 0; border-radius: 999px; background: #1a9d55; color: #fff; font-weight: 700; padding: 8px 14px; cursor: pointer; }
-    main { max-width: 760px; margin: 0 auto; padding: 8px 20px 48px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1d2127; background: #fff; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; background: #e7f6ee; position: sticky; top: 0; z-index: 1; }
+    button { border: 0; border-radius: 999px; background: #147a43; color: #fff; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 14px; cursor: pointer; }
+    button:hover:not(:disabled) { background: #0f6336; }
+    button:focus-visible { outline: 2px solid #0f6336; outline-offset: 2px; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    [data-note-status] { margin-left: auto; font-size: 13px; color: #2b453a; }
+    [data-note-status][data-kind="error"] { color: #b42318; font-weight: 600; }
+    main { max-width: 760px; margin: 0 auto; padding: 8px 20px 48px; overflow-wrap: anywhere; }
     h1 { font-size: 28px; }
     h2 { font-size: 18px; margin-top: 22px; }
+    h3 { font-size: 16px; margin-top: 16px; }
     @media print { header { display: none; } }
   </style>
 </head>
 <body>
   <header>
-    <button type="button" data-pdf>下载 PDF</button>
-    <button type="button" data-word>下载 Word</button>
-    <span data-note-status role="status" style="margin-left:auto;align-self:center;font-size:13px;color:#395247"></span>
+    <button type="button" data-pdf disabled>下载 PDF</button>
+    <button type="button" data-word disabled>下载 Word</button>
+    <span data-note-status role="status"></span>
   </header>
   <main id="doc"></main>
   <script src="../lib/errors.js"></script>
