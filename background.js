@@ -18,7 +18,61 @@ const GENERIC_FILES = [
 ];
 
 const ALLOWED_KEY = "tingyiAllowed";
+const TOP_VIDEO_SESSION_KEY = "tingyiTopVideoTabs";
+const RETRY_AFTER_SESSION_KEY = "tingyiTranslateRetryAfter";
+const TOP_VIDEO_TTL_MS = 12 * 60 * 60 * 1000;
 const topVideoAt = new Map();
+let retryAfter = 0;
+
+function persistTopVideoTabs() {
+  if (!chrome.storage?.session?.set) return;
+  const now = Date.now();
+  const obj = {};
+  for (const [id, at] of topVideoAt.entries()) {
+    if (now - at < TOP_VIDEO_TTL_MS) obj[String(id)] = at;
+    else topVideoAt.delete(id);
+  }
+  chrome.storage.session.set({ [TOP_VIDEO_SESSION_KEY]: obj }).catch(() => {});
+}
+
+function setTopVideoTab(tabId, at = Date.now()) {
+  topVideoAt.set(tabId, at);
+  persistTopVideoTabs();
+}
+
+function deleteTopVideoTab(tabId) {
+  if (!topVideoAt.delete(tabId)) return;
+  persistTopVideoTabs();
+}
+
+function setRetryAfter(until) {
+  retryAfter = Math.max(retryAfter, Number(until) || 0);
+  if (chrome.storage?.session?.set) {
+    chrome.storage.session.set({ [RETRY_AFTER_SESSION_KEY]: retryAfter }).catch(() => {});
+  }
+}
+
+const sessionReady = (async () => {
+  if (!chrome.storage?.session?.get) return;
+  try {
+    const stored = await chrome.storage.session.get([TOP_VIDEO_SESSION_KEY, RETRY_AFTER_SESSION_KEY]);
+    const now = Date.now();
+    const rawTabs = stored?.[TOP_VIDEO_SESSION_KEY];
+    if (rawTabs && typeof rawTabs === "object") {
+      for (const [idStr, ts] of Object.entries(rawTabs)) {
+        const id = Number(idStr);
+        const at = Number(ts);
+        if (Number.isInteger(id) && Number.isFinite(at) && now - at < TOP_VIDEO_TTL_MS && !topVideoAt.has(id)) {
+          topVideoAt.set(id, at);
+        }
+      }
+    }
+    const storedRetry = Number(stored?.[RETRY_AFTER_SESSION_KEY]);
+    if (Number.isFinite(storedRetry) && storedRetry > retryAfter) {
+      retryAfter = storedRetry;
+    }
+  } catch { /* session storage unavailable */ }
+})();
 
 function scriptId(pattern) {
   let hash = 7;
@@ -26,10 +80,25 @@ function scriptId(pattern) {
   return `ty${(hash >>> 0).toString(36)}`;
 }
 
+function hookScriptId(pattern) {
+  return `${scriptId(pattern)}m`;
+}
+
 const ALLOWED_ORIGIN_RE = /^https?:\/\/[^\s/*?#:@]+\/\*$/i;
 
 function isValidOriginPattern(pattern) {
   return typeof pattern === "string" && ALLOWED_ORIGIN_RE.test(pattern);
+}
+
+function urlMatchesPattern(url, pattern) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.replace(/\.+$/, "").toLowerCase();
+    return `${parsed.protocol}//${host}/*` === String(pattern || "").trim().toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 async function hasOriginPermission(pattern) {
@@ -44,9 +113,26 @@ async function hasOriginPermission(pattern) {
 async function registerPattern(pattern, existingScripts = null) {
   if (!isValidOriginPattern(pattern)) throw new Error("站点地址格式无效");
   const id = scriptId(pattern);
+  const hookId = hookScriptId(pattern);
   const existing = Array.isArray(existingScripts)
     ? existingScripts
     : await chrome.scripting.getRegisteredContentScripts();
+  const previousHook = existing.find((script) => script.id === hookId);
+  if (!previousHook) {
+    try {
+      await chrome.scripting.registerContentScripts([{
+        id: hookId,
+        matches: [pattern],
+        js: ["page/caption-hook.js"],
+        runAt: "document_start",
+        world: "MAIN",
+        allFrames: true,
+        persistAcrossSessions: true,
+      }]);
+    } catch (error) {
+      if (!String(error?.message || error).toLowerCase().includes("duplicate")) throw error;
+    }
+  }
   const previous = existing.find((script) => script.id === id);
   if (previous) {
     if (previous.js?.join() !== GENERIC_FILES.join()) {
@@ -91,18 +177,51 @@ function channelDead(error) {
 // tabs cannot race into "Only a single offscreen document may be created."
 let offscreenChain = Promise.resolve();
 let activeOffscreenCalls = 0;
+let offscreenGeneration = 0;
+let offscreenIdleTimer = 0;
+const OFFSCREEN_IDLE_MS = 5 * 60 * 1000;
+
 function withOffscreenLock(task) {
   const run = offscreenChain.then(task, task);
   offscreenChain = run.catch(() => {});
   return run;
 }
 
-async function sendOffscreenMessage(payload) {
+function scheduleOffscreenIdleClose() {
+  clearTimeout(offscreenIdleTimer);
+  if (activeOffscreenCalls > 0) return;
+  offscreenIdleTimer = setTimeout(() => {
+    offscreenIdleTimer = 0;
+    if (activeOffscreenCalls === 0) closeOffscreenQuiet();
+  }, OFFSCREEN_IDLE_MS);
+  offscreenIdleTimer?.unref?.();
+}
+
+async function sendOffscreenMessage(payload, timeoutMs = 15000) {
+  const gen = offscreenGeneration;
   activeOffscreenCalls += 1;
+  clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = 0;
+  let timer = 0;
   try {
-    return await chrome.runtime.sendMessage(payload);
+    const request = chrome.runtime.sendMessage(payload);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return await request;
+    return await Promise.race([
+      request,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error("离屏页面响应超时");
+          err.timedOut = true;
+          reject(err);
+        }, timeoutMs);
+      }),
+    ]);
   } finally {
-    activeOffscreenCalls = Math.max(0, activeOffscreenCalls - 1);
+    clearTimeout(timer);
+    if (gen === offscreenGeneration) {
+      activeOffscreenCalls = Math.max(0, activeOffscreenCalls - 1);
+      if (activeOffscreenCalls === 0) scheduleOffscreenIdleClose();
+    }
   }
 }
 
@@ -118,9 +237,15 @@ async function offscreenExists() {
   return chrome.offscreen.hasDocument().catch(() => false);
 }
 
-async function closeOffscreenQuiet() {
+async function closeOffscreenQuiet(force = false) {
   return withOffscreenLock(async () => {
-    if (activeOffscreenCalls > 0) return;
+    if (!force && activeOffscreenCalls > 0) return;
+    if (force) {
+      offscreenGeneration += 1;
+      activeOffscreenCalls = 0;
+    }
+    clearTimeout(offscreenIdleTimer);
+    offscreenIdleTimer = 0;
     try {
       if (chrome.offscreen?.closeDocument && await offscreenExists()) await chrome.offscreen.closeDocument();
     } catch {
@@ -154,23 +279,29 @@ async function ensureOffscreen() {
 async function askOffscreen(text, voice) {
   let lastError = "语音页面没有回应";
   let misses = 0;
+  const timeoutMs = String(voice || "").startsWith("kokoro:") ? 90000 : 15000;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     let dead = false;
     let warming = false;
+    let timedOut = false;
     try {
       await ensureOffscreen();
-      const result = await sendOffscreenMessage({ type: "tts-offscreen", target: "offscreen", text, voice });
+      const result = await sendOffscreenMessage({ type: "tts-offscreen", target: "offscreen", text, voice }, timeoutMs);
       if (result?.ok && result.audio) return result;
       lastError = result?.error || lastError;
       warming = offscreenWarming(result);
       dead = !warming && (!result || channelDead(result.error));
       if (!dead && !warming) return { ok: false, error: lastError };
     } catch (error) {
+      timedOut = Boolean(error?.timedOut);
       lastError = error?.message || lastError;
       warming = offscreenWarming(lastError);
-      dead = !warming && (channelDead(lastError) || /single offscreen/i.test(lastError));
+      dead = !warming && (timedOut || channelDead(lastError) || /single offscreen/i.test(lastError));
     }
-    if (dead) {
+    if (timedOut) {
+      await closeOffscreenQuiet(true);
+      misses = 0;
+    } else if (dead) {
       misses += 1;
       // A freshly created document may not listen yet; only rebuild when the
       // page stays silent across attempts.
@@ -240,7 +371,12 @@ function speechOwner(sender) {
 }
 
 function stopSystemTts(sender) {
-  if (!activeSpeech || activeSpeech.owner !== speechOwner(sender)) return;
+  if (!activeSpeech) {
+    // SW may have restarted while OS TTS was still speaking.
+    try { chrome.tts?.stop?.(); } catch { /* ignore */ }
+    return;
+  }
+  if (activeSpeech.owner !== speechOwner(sender) && activeSpeech.tabId !== null) return;
   const current = activeSpeech;
   activeSpeech = null;
   if (current.started) {
@@ -344,13 +480,13 @@ chrome.runtime.onStartup?.addListener(() => {
 });
 
 chrome.tabs?.onRemoved?.addListener((tabId) => {
-  topVideoAt.delete(tabId);
+  deleteTopVideoTab(tabId);
   stopSystemTtsByTab(tabId);
 });
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
   if (changeInfo?.status === "loading") {
-    topVideoAt.delete(tabId);
+    deleteTopVideoTab(tabId);
     stopSystemTtsByTab(tabId);
   }
 });
@@ -360,12 +496,22 @@ chrome.permissions?.onRemoved?.addListener((removed) => {
   if (!Array.isArray(origins) || !origins.length) return;
   const gone = new Set(origins);
   chrome.storage.local.get(ALLOWED_KEY).then(async (stored) => {
-    const previous = stored[ALLOWED_KEY] || [];
-    const kept = previous.filter((pattern) => !gone.has(pattern));
+    const previous = Array.isArray(stored[ALLOWED_KEY]) ? stored[ALLOWED_KEY] : [];
+    const checks = await Promise.all(previous.map(async (pattern) => (
+      !gone.has(pattern) && await hasOriginPermission(pattern)
+    )));
+    const kept = previous.filter((_pattern, index) => checks[index]);
+    const revokedPatterns = new Set(gone);
+    previous.forEach((pattern, index) => {
+      if (!checks[index]) revokedPatterns.add(pattern);
+    });
     if (kept.length !== previous.length) {
       await chrome.storage.local.set({ [ALLOWED_KEY]: kept });
     }
-    const ids = [...gone].map(scriptId);
+    const ids = [];
+    for (const pattern of revokedPatterns) {
+      ids.push(scriptId(pattern), hookScriptId(pattern));
+    }
     if (ids.length && chrome.scripting?.unregisterContentScripts) {
       await Promise.all(ids.map((id) => chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => {})));
     }
@@ -379,6 +525,7 @@ async function transcribeOffscreen(audio, language, isAborted = () => false) {
     if (isAborted()) return { ok: false, error: "听写已取消" };
     let warming = false;
     let dead = false;
+    let timedOut = false;
     try {
       await ensureOffscreen();
       if (isAborted()) return { ok: false, error: "听写已取消" };
@@ -386,16 +533,20 @@ async function transcribeOffscreen(audio, language, isAborted = () => false) {
         type: "asr-offscreen",
         audio,
         language: language || "",
-      });
+      }, 95000);
       warming = offscreenWarming(result);
       dead = !warming && (!result || channelDead(result.error) || /single offscreen/i.test(result.error || ""));
     } catch (error) {
+      timedOut = Boolean(error?.timedOut);
       result = { ok: false, error: error?.message || String(error) };
       warming = offscreenWarming(result.error);
-      dead = !warming && (channelDead(result.error) || /single offscreen/i.test(result.error || ""));
+      dead = !warming && (timedOut || channelDead(result.error) || /single offscreen/i.test(result.error || ""));
     }
     if (result?.ok || (!dead && !warming)) return result;
-    if (dead) {
+    if (timedOut) {
+      await closeOffscreenQuiet(true);
+      misses = 0;
+    } else if (dead) {
       misses += 1;
       if (misses >= 2) {
         await closeOffscreenQuiet();
@@ -414,18 +565,23 @@ async function askTopicsOffscreen(pairs) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     let dead = false;
     let warming = false;
+    let timedOut = false;
     try {
       await ensureOffscreen();
-      const result = await sendOffscreenMessage({ type: "topics-offscreen", pairs: pairs || [] });
+      const result = await sendOffscreenMessage({ type: "topics-offscreen", pairs: pairs || [], budgetMs: 3200 }, 4500);
       if (result?.ok) return result;
       lastError = result?.error || lastError;
       warming = offscreenWarming(result);
       dead = !warming && (!result || channelDead(result.error));
       if (!dead && !warming) return result || { ok: false, error: lastError, scores: [] };
     } catch (error) {
+      timedOut = Boolean(error?.timedOut);
       lastError = error?.message || lastError;
       warming = offscreenWarming(lastError);
-      dead = !warming && (channelDead(lastError) || /single offscreen/i.test(lastError));
+      dead = !warming && (timedOut || channelDead(lastError) || /single offscreen/i.test(lastError));
+    }
+    if (timedOut) {
+      return { ok: false, error: lastError, scores: [] };
     }
     if (dead) {
       misses += 1;
@@ -462,7 +618,6 @@ chrome.runtime.onConnect.addListener((port) => {
 // Send only short, aligned batches from the extension origin. Network errors
 // and rate limits must not trigger one retry per line in every open player.
 const translations = new Map();
-let retryAfter = 0;
 
 function parseRetryAfterSeconds(headerValue, minSec = 60, maxSec = 600) {
   if (headerValue == null) return minSec;
@@ -486,6 +641,7 @@ async function translatePublic({ text, source, target }) {
     || !/^[a-zA-Z-]{2,15}$/.test(source) || !/^[a-zA-Z-]{2,15}$/.test(target)) {
     throw new Error("翻译请求无效");
   }
+  await sessionReady;
   if (Date.now() < retryAfter) throw new Error("在线翻译限流，已保留原声");
   const key = JSON.stringify([source, target, text]);
   if (translations.has(key)) return translations.get(key);
@@ -504,7 +660,7 @@ async function translatePublic({ text, source, target }) {
     }
     if (response.status === 429) {
       const seconds = parseRetryAfterSeconds(response.headers?.get?.("Retry-After"), 60, 600);
-      retryAfter = Date.now() + seconds * 1000;
+      setRetryAfter(Date.now() + seconds * 1000);
       throw new Error("在线翻译限流，已保留原声");
     }
     if (response.status >= 500) throw new Error("翻译服务暂时不可用，请稍后重试");
@@ -570,15 +726,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "tts") {
+    const recordFailure = async (errText) => {
+      const explicitVoice = /Unsupported voice/i.test(String(errText || ""));
+      if (message.fallbackFrom && !explicitVoice && /(?:^|\b)1007\b/.test(String(errText || ""))) {
+        await clearVoiceFailure(message.fallbackFrom);
+        return;
+      }
+      await rememberVoiceFailure(message.voice, errText);
+    };
     synthesizeOnce(message.text, message.voice)
       .then(async (result) => {
         if (result?.ok) await clearVoiceFailure(message.voice);
-        else await rememberVoiceFailure(message.voice, result?.error);
+        else await recordFailure(result?.error);
         sendResponse(result);
       })
       .catch(async (error) => {
         const text = error?.message || String(error);
-        await rememberVoiceFailure(message.voice, text);
+        await recordFailure(text);
         sendResponse({ ok: false, error: text });
       });
     return true;
@@ -597,14 +761,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false });
       return false;
     }
-    topVideoAt.set(sender.tab.id, Date.now());
+    setTopVideoTab(sender.tab.id, Date.now());
     chrome.tabs.sendMessage(sender.tab.id, { type: "ty-stop-frames" }).catch(() => {});
     sendResponse({ ok: true });
     return false;
   }
   if (message?.type === "ty-may-iframe" && sender.tab?.id != null) {
-    sendResponse({ ok: !topVideoAt.has(sender.tab.id) });
-    return false;
+    sessionReady.then(() => {
+      sendResponse({ ok: !topVideoAt.has(sender.tab.id) });
+    }).catch(() => {
+      sendResponse({ ok: !topVideoAt.has(sender.tab.id) });
+    });
+    return true;
   }
   if (message?.type === "open-notes" && typeof message.markdown === "string") {
     chrome.storage.session.set({
@@ -633,14 +801,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       patterns.add(message.pattern);
       await chrome.storage.local.set({ [ALLOWED_KEY]: [...patterns] });
       if (Number.isInteger(message.tabId) && message.tabId >= 0) {
-        await chrome.scripting.insertCSS({
-          target: { tabId: message.tabId, allFrames: true },
-          files: ["content/panel.css"],
-        }).catch(() => {});
+        if (chrome.tabs?.get) {
+          const tab = await chrome.tabs.get(message.tabId).catch(() => null);
+          if (tab?.url && !urlMatchesPattern(tab.url, message.pattern)) {
+            throw new Error("当前标签页地址与授权站点不一致");
+          }
+        }
         await chrome.scripting.executeScript({
           target: { tabId: message.tabId, allFrames: true },
-          files: GENERIC_FILES,
+          files: ["page/caption-hook.js"],
+          world: "MAIN",
         }).catch(() => {});
+        let alreadyLoaded = false;
+        try {
+          const probe = await chrome.scripting.executeScript({
+            target: { tabId: message.tabId },
+            func: () => Boolean(globalThis.__tingyiMultiLoaded),
+          });
+          alreadyLoaded = Boolean(probe?.[0]?.result);
+        } catch { /* proceed to inject */ }
+        if (!alreadyLoaded) {
+          await chrome.scripting.insertCSS({
+            target: { tabId: message.tabId, allFrames: true },
+            files: ["content/panel.css"],
+          });
+          await chrome.scripting.executeScript({
+            target: { tabId: message.tabId, allFrames: true },
+            files: GENERIC_FILES,
+          });
+        }
       }
       sendResponse({ ok: true });
     })().catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));

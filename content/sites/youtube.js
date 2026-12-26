@@ -125,9 +125,12 @@
   function currentVideoId() {
     const fromUrl = globalThis.TingyiYoutubeUrl?.videoIdFromHref(location.href) || "";
     if (fromUrl) return fromUrl;
-    const marked = document.querySelector("#movie_player, #shorts-player, .html5-video-player")
-      ?.getAttribute?.("data-video-id")
-      || document.documentElement?.dataset?.tingyiVideoId
+    const player = playerEl();
+    const box = player?.getBoundingClientRect?.();
+    const visible = Boolean(player && (!box || (box.width > 0 && box.height > 0)));
+    const looksLikeVideo = Boolean(globalThis.TingyiYoutubeUrl?.looksLikeVideoPage?.(location.href));
+    const marked = (visible ? player?.getAttribute?.("data-video-id") : "")
+      || ((looksLikeVideo || visible) ? (document.documentElement?.dataset?.tingyiVideoId || "") : "")
       || "";
     return /^[\w-]{4,}$/.test(marked) ? marked : "";
   }

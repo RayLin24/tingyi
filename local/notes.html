@@ -9,7 +9,9 @@
     body { margin: 0; font: 16px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1d2127; background: #fff; }
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; background: #e7f6ee; position: sticky; top: 0; z-index: 1; }
     button { border: 0; border-radius: 999px; background: #147a43; color: #fff; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 14px; cursor: pointer; }
+    button.secondary { background: #fff; color: #147a43; border: 1px solid #147a43; }
     button:hover:not(:disabled) { background: #0f6336; }
+    button.secondary:hover:not(:disabled) { background: #dff2e7; color: #0f6336; }
     button:focus-visible { outline: 2px solid #0f6336; outline-offset: 2px; }
     button:disabled { opacity: .55; cursor: not-allowed; }
     [data-note-status] { margin-left: auto; font-size: 13px; color: #2b453a; }
@@ -25,6 +27,9 @@
   <header>
     <button type="button" data-pdf disabled>下载 PDF</button>
     <button type="button" data-word disabled>下载 Word</button>
+    <button type="button" data-md disabled>下载 Markdown</button>
+    <button type="button" class="secondary" data-copy disabled>复制</button>
+    <button type="button" class="secondary" data-print disabled>打印</button>
     <span data-note-status role="status"></span>
   </header>
   <main id="doc"></main>

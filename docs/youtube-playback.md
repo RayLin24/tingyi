@@ -96,7 +96,8 @@ UI 对照参考[商店公开界面](https://chromewebstore.google.com/detail/you
 开发者需要 Node、Playwright 和桌面 Chrome。扩展用户无需安装这些测试依赖。在源码根目录设置单独的输出目录 `TY_ARTIFACTS`，本机翻译检查另设 `TY_TRANSLATOR_PROFILE` 指向已具备英中语言包的独立未登录测试配置。不要使用个人浏览器的配置。以下命令可分别执行。
 
 ```powershell
-node --test test/*.test.mjs
+npm test
+npm run test:tts
 node test/browser-smoke.cjs --voice
 node test/quality-check.cjs
 node test/youtube-playback.cjs IAWyV7Njqhw --cold

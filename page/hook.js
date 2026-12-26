@@ -63,6 +63,8 @@
       if (parts.length >= 2 && /^(?:embed|shorts|live|v|e)$/i.test(parts[0])) return validId(parts[1]);
     } catch { /* ignore invalid location */ }
     const player = playerEl();
+    const box = safeCall(() => player?.getBoundingClientRect?.());
+    if (!player || (box && (box.width <= 0 || box.height <= 0))) return "";
     return validId(player?.getAttribute?.("data-video-id"))
       || validId(safeCall(() => player?.getVideoData?.()?.video_id))
       || validId(safeCall(() => player?.getPlayerResponse?.()?.videoDetails?.videoId))
@@ -118,13 +120,13 @@
     return bucket;
   }
 
-  function notifyWaiters(id, hasBody, isOriginal, hasPot) {
+  function notifyWaiters(id, hasBody, isOriginal, hasPot, completed = false) {
     const list = waiters.get(id);
     if (!list?.size) return;
-    for (const waiter of [...list]) waiter({ hasBody, isOriginal, hasPot });
+    for (const waiter of [...list]) waiter({ hasBody, isOriginal, hasPot, completed });
   }
 
-  function recordTimedText(rawUrl, body = "") {
+  function recordTimedText(rawUrl, body = "", completed = true) {
     const meta = parseTimedTextUrl(rawUrl);
     if (!meta) return;
     const bucket = bucketFor(meta.videoId);
@@ -161,7 +163,7 @@
         authParams: meta.authParams,
         body: trimmed ? text : "",
       }, postOrigin()));
-      notifyWaiters(meta.videoId, Boolean(trimmed), !meta.tlang, Boolean(meta.authParams?.pot));
+      notifyWaiters(meta.videoId, Boolean(trimmed), !meta.tlang, Boolean(meta.authParams?.pot), Boolean(completed));
     }
   }
 
@@ -181,12 +183,12 @@
       const input = args[0];
       const href = typeof input === "string" ? input : (input?.url || (input instanceof URL ? input.href : ""));
       const meta = href ? parseTimedTextUrl(href) : null;
-      if (meta?.authParams?.pot) recordTimedText(href, "");
+      if (meta?.authParams?.pot) recordTimedText(href, "", false);
       const pending = originalFetch.apply(this, args);
       if (meta && pending && typeof pending.then === "function") {
         pending.then((response) => {
           if (!response?.ok) return;
-          response.clone().text().then((text) => recordTimedText(response.url || href, text)).catch(() => {});
+          response.clone().text().then((text) => recordTimedText(response.url || href, text, true)).catch(() => {});
         }).catch(() => {});
       }
       return pending;
@@ -204,10 +206,10 @@
       const href = this.__tingyiUrl || "";
       const meta = href ? parseTimedTextUrl(href) : null;
       if (meta) {
-        if (meta.authParams?.pot) recordTimedText(href, "");
+        if (meta.authParams?.pot) recordTimedText(href, "", false);
         this.addEventListener("load", () => {
           if (this.status >= 200 && this.status < 300) {
-            recordTimedText(this.responseURL || href, readXhrBody(this));
+            recordTimedText(this.responseURL || href, readXhrBody(this), true);
           }
         }, { once: true });
       }
@@ -275,9 +277,18 @@
     };
   }
 
+  function clearVideoDataset() {
+    try {
+      if (document?.documentElement?.dataset) delete document.documentElement.dataset.tingyiVideoId;
+    } catch { /* ignore */ }
+  }
+
   function publish() {
     const id = videoId();
-    if (!id) return;
+    if (!id) {
+      clearVideoDataset();
+      return;
+    }
     try {
       if (document?.documentElement?.dataset) document.documentElement.dataset.tingyiVideoId = id;
     } catch { /* ignore */ }
@@ -292,6 +303,7 @@
     return new Promise((resolve) => {
       let settled = false;
       let potTimer = 0;
+      let sawPot = false;
       const done = (value) => {
         if (settled) return;
         settled = true;
@@ -302,15 +314,16 @@
         if (set && !set.size) waiters.delete(id);
         resolve(value);
       };
-      const onEvent = ({ hasBody, isOriginal, hasPot }) => {
+      const onEvent = ({ hasBody, isOriginal, hasPot, completed }) => {
         if (hasBody && isOriginal) return done(true);
-        if ((hasBody || hasPot) && !potTimer) {
+        if (hasPot) sawPot = true;
+        if ((hasBody || (hasPot && completed)) && !potTimer) {
           potTimer = setTimeout(() => done(true), 250);
         }
       };
       if (!waiters.has(id)) waiters.set(id, new Set());
       waiters.get(id).add(onEvent);
-      const timer = setTimeout(() => done(false), timeoutMs);
+      const timer = setTimeout(() => done(sawPot), timeoutMs);
     });
   }
 
@@ -439,6 +452,7 @@
     if (event.data.type === "ping") publish();
     if (event.data.type === "trigger-captions") triggerCaptions(event.data.videoId, event.data.track);
   });
+  document.addEventListener?.("yt-navigate-start", clearVideoDataset);
   document.addEventListener?.("yt-navigate-finish", () => setTimeout(publish, 300));
   setTimeout(publish, 600);
 })();

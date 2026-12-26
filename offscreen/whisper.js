@@ -105,11 +105,10 @@ function modelFor(language) {
   return "Xenova/whisper-small";
 }
 
-let inferChain = Promise.resolve();
-
 function withInferLock(task) {
-  const run = inferChain.then(task, task);
-  inferChain = run.catch(() => {});
+  const prev = globalThis.__tingyiOrtLock || Promise.resolve();
+  const run = prev.then(task, task);
+  globalThis.__tingyiOrtLock = run.catch(() => {});
   return run;
 }
 

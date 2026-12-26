@@ -8,7 +8,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node --test test/dubbing.test.mjs test/youtube.test.mjs test/segment.test.mjs test/token.test.mjs test/sprint.test.mjs test/errors.test.mjs test/youtube-url.test.mjs test/improvements.test.mjs test/reliability.test.mjs test/hundred-improvements.test.mjs && node test/parity.test.mjs",
+    "test": "node --test test/dubbing.test.mjs test/youtube.test.mjs test/segment.test.mjs test/token.test.mjs test/sprint.test.mjs test/errors.test.mjs test/youtube-url.test.mjs test/improvements.test.mjs test/reliability.test.mjs test/hundred-improvements.test.mjs test/next-ten-improvements.test.mjs && node test/parity.test.mjs",
     "test:tts": "node test/tts.test.mjs",
     "check": "node scripts/check-repo.mjs",
     "pack": "node scripts/pack-extension.mjs",

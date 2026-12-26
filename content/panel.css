@@ -627,6 +627,8 @@ video.ty-hide-cues::cue { opacity: 0; visibility: hidden; }
 .ty-local-fs:hover { background: #3f423d; }
 .ty-local-fs:focus-visible { outline: 2px solid #ffbd38; outline-offset: 2px; }
 @media (max-width: 420px) {
-  .ty-popup .ty-action kbd { display: none; }
   .ty-overlay .ty-captions .ty-seg button { min-width: 34px; padding: 0 6px; }
+}
+@media (max-width: 320px) {
+  .ty-popup .ty-action kbd { display: none; }
 }

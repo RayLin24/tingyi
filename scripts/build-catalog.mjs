@@ -1,5 +1,6 @@
 // Rebuild lib/catalog.js from Edge's free read-aloud voice list.
 // Usage: node scripts/build-catalog.mjs [voices.json]
+import vm from "node:vm";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -165,10 +166,18 @@ function display(locale, single) {
   };
 }
 
+const BLOCKED_VOICES = new Set([
+  "ja-JP-AoiNeural",
+  "ja-JP-DaichiNeural",
+  "ja-JP-MayuNeural",
+  "ja-JP-NaokiNeural",
+  "ja-JP-ShioriNeural",
+]);
+
 async function loadVoices() {
   if (input) return JSON.parse(readFileSync(input, "utf8"));
   const drmPath = join(root, "lib/drm.js");
-  eval(readFileSync(drmPath, "utf8"));
+  vm.runInThisContext(readFileSync(drmPath, "utf8"), { filename: drmPath });
   const drm = globalThis.TingyiDRM;
   const url = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list"
     + `?trustedclienttoken=${drm.TOKEN}&Sec-MS-GEC=${drm.token()}&Sec-MS-GEC-Version=${drm.VERSION}`;
@@ -190,7 +199,7 @@ function regionName(locale) {
 const voices = await loadVoices();
 const byLocale = new Map();
 voices.forEach((voice) => {
-  if (!voice.ShortName || !voice.Locale) return;
+  if (!voice.ShortName || !voice.Locale || BLOCKED_VOICES.has(voice.ShortName)) return;
   if (!byLocale.has(voice.Locale)) byLocale.set(voice.Locale, []);
   byLocale.get(voice.Locale).push(voice);
 });

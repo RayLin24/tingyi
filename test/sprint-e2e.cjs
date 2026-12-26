@@ -86,6 +86,7 @@ async function run() {
     await worker.evaluate(() => chrome.storage.local.set({
       tingyi: { sourceLang: "en-US", targetLang: "ja-JP", gender: "female", dubbed: 100 },
     }));
+    await popup.setViewportSize({ width: 378, height: 600 });
     await popup.reload();
     await popup.locator("[data-voice]").click();
     await popup.locator(".ty-voice-item").first().waitFor();
@@ -95,6 +96,7 @@ async function run() {
     assert.ok(!voices.some((text) => /葵|大智|真夕|直希|志织/.test(text)));
     await popup.screenshot({ path: path.join(artifacts, "japanese-voices.png") });
     await popup.keyboard.press("Escape");
+    assert.equal(await popup.locator(".ty-popup .ty-action kbd").isVisible(), true);
 
     await worker.evaluate(() => chrome.storage.local.set({
       tingyi: { sourceLang: "en-US", targetLang: "zh-CN", gender: "female", voice: "zh-CN-XiaoxiaoNeural", dubbed: 100 },
@@ -102,11 +104,18 @@ async function run() {
     const page = await ctx.newPage();
     page.on("pageerror", (err) => errors.push(err.message));
     await page.goto(worker.url().replace("background.js", "local/player.html"));
+    assert.equal(await page.locator("video").getAttribute("controlslist"), "nofullscreen");
     await page.locator("[data-video]").setInputFiles({ name: "clip.wav", mimeType: "audio/wav", buffer: silence(8) });
     await page.locator("[data-subs]").setInputFiles({
       name: "en.srt", mimeType: "application/x-subrip",
       buffer: Buffer.from("1\n00:00:00,000 --> 00:00:06,000\nWe will start now.\n"),
     });
+    // Loading an invalid subtitle file must preserve existing valid cues instead of wiping them into ASR.
+    await page.locator("[data-subs]").setInputFiles({
+      name: "broken.srt", mimeType: "application/x-subrip",
+      buffer: Buffer.from("not a valid subtitle file"),
+    });
+    await page.locator("[data-local-hint]").filter({ hasText: "已保留当前字幕" }).waitFor();
     await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
     await page.evaluate((sample) => {
       window.failTranslate = true;
@@ -144,6 +153,9 @@ async function run() {
     await emptyNotes.locator("#doc").filter({ hasText: "没有笔记内容。" }).waitFor();
     assert.equal(await emptyNotes.locator("[data-pdf]").isDisabled(), true);
     assert.equal(await emptyNotes.locator("[data-word]").isDisabled(), true);
+    assert.equal(await emptyNotes.locator("[data-md]").isDisabled(), true);
+    assert.equal(await emptyNotes.locator("[data-copy]").isDisabled(), true);
+    assert.equal(await emptyNotes.locator("[data-print]").isDisabled(), true);
     await emptyNotes.locator("[data-note-status]").filter({ hasText: "当前没有可导出的笔记内容" }).waitFor();
     await emptyNotes.close();
 
@@ -157,6 +169,13 @@ async function run() {
     await notes.locator("#doc h3").filter({ hasText: "小节" }).waitFor();
     assert.equal(await notes.locator("[data-pdf]").isDisabled(), false);
     assert.equal(await notes.locator("[data-word]").isDisabled(), false);
+    assert.equal(await notes.locator("[data-md]").isDisabled(), false);
+    const [wordDl] = await Promise.all([notes.waitForEvent("download"), notes.locator("[data-word]").click()]);
+    assert.match(wordDl.suggestedFilename(), /\.docx$/);
+    const [mdDl] = await Promise.all([notes.waitForEvent("download"), notes.locator("[data-md]").click()]);
+    assert.match(mdDl.suggestedFilename(), /\.md$/);
+    const [pdfDl] = await Promise.all([notes.waitForEvent("download"), notes.locator("[data-pdf]").click()]);
+    assert.match(pdfDl.suggestedFilename(), /\.pdf$/);
     await notes.screenshot({ path: path.join(artifacts, "notes-page.png") });
 
     assert.deepEqual(errors, []);

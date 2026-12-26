@@ -6,8 +6,24 @@
   } catch { /* ignore */ }
   const pattern = /caption|subtitle|\.vtt(\?|$)|\.srt(\?|$)|\.ass(\?|$)|\.ssa(\?|$)|aisubtitle|timedtext/i;
 
+  const recent = [];
+
   function postOrigin() {
     return location.origin && location.origin !== "null" ? location.origin : "*";
+  }
+
+  function postEntry(entry) {
+    try {
+      window.postMessage({
+        source: "tingyi",
+        type: "caption-file",
+        url: entry.url,
+        text: entry.text,
+        href: entry.href,
+      }, postOrigin());
+    } catch {
+      /* Ignore frames that disallow postMessage. */
+    }
   }
 
   function consider(url, text, sourceUrl = "") {
@@ -15,12 +31,25 @@
     const originHref = String(sourceUrl || "");
     if (!pattern.test(href) && !(originHref && pattern.test(originHref))) return;
     if (!text || text.length < 8 || text.length > 1500000) return;
-    try {
-      window.postMessage({ source: "tingyi", type: "caption-file", url: href || originHref, text: String(text) }, postOrigin());
-    } catch {
-      /* Ignore frames that disallow postMessage. */
-    }
+    const entry = {
+      url: href || originHref,
+      text: String(text),
+      href: String(location.href || ""),
+    };
+    const existing = recent.findIndex((item) => item.url === entry.url && item.href === entry.href);
+    if (existing !== -1) recent.splice(existing, 1);
+    recent.push(entry);
+    if (recent.length > 10) recent.shift();
+    postEntry(entry);
   }
+
+  window.addEventListener?.("message", (event) => {
+    if (event.source !== window || event.data?.source !== "tingyi-cs" || event.data.type !== "caption-ping") return;
+    const nowHref = String(location.href || "");
+    for (const entry of recent) {
+      if (!entry.href || entry.href === nowHref) postEntry(entry);
+    }
+  });
 
   function readXhrBody(xhr) {
     const type = xhr.responseType || "";

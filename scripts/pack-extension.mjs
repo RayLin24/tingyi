@@ -319,9 +319,34 @@ export function validateExtensionFiles(root) {
   if (manifest.manifest_version !== 3) errors.push("manifest_version 必须是 3");
   if (!manifest.name || !manifest.version) errors.push("manifest 缺少 name 或 version");
   else if (!validExtensionVersion(manifest.version)) errors.push("manifest version 格式无效: " + manifest.version);
+  if (manifest.minimum_chrome_version !== undefined && !/^\d+(?:\.\d+){0,3}$/.test(String(manifest.minimum_chrome_version))) {
+    errors.push("manifest minimum_chrome_version 格式无效: " + manifest.minimum_chrome_version);
+  }
+  if (typeof manifest.description === "string" && [...manifest.description].length > 132) {
+    errors.push(`manifest description 超过 Chrome 商店 132 字符上限 (${[...manifest.description].length})`);
+  }
   if (!manifest.background?.service_worker) errors.push("manifest 缺少 background.service_worker");
   if (pkg?.version && pkg.version !== manifest.version) {
     errors.push(`package.json (${pkg.version}) 与 manifest.json (${manifest.version}) 版本号不一致`);
+  }
+  if (manifest.icons && typeof manifest.icons === "object") {
+    for (const [sizeKey, relPath] of Object.entries(manifest.icons)) {
+      const expected = Number(sizeKey);
+      if (!Number.isInteger(expected) || expected <= 0 || typeof relPath !== "string") continue;
+      const fullPath = join(root, relPath);
+      if (!existsSync(fullPath)) continue;
+      const bytes = readFileSync(fullPath);
+      const isPng = bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      if (!isPng) {
+        errors.push(`图标不是有效 PNG (${relPath})`);
+        continue;
+      }
+      const w = bytes.readUInt32BE(16);
+      const h = bytes.readUInt32BE(20);
+      if (w !== expected || h !== expected) {
+        errors.push(`图标尺寸不匹配 (${relPath}: 实际 ${w}x${h}, 声明 ${expected}x${expected})`);
+      }
+    }
   }
 
   for (const rule of manifest.declarative_net_request?.rule_resources || []) {
@@ -346,6 +371,8 @@ export function validateExtensionFiles(root) {
           return false;
         })) {
         errors.push("规则文件格式或 ID 无效: " + relPath);
+      } else if (parsedRules.some((item) => item.condition?.tabIds != null || item.condition?.excludedTabIds != null)) {
+        errors.push("静态 DNR 规则不允许使用 tabIds/excludedTabIds: " + relPath);
       }
     } catch (error) {
       errors.push(`规则文件 JSON 解析失败 (${relPath}): ${error.message}`);

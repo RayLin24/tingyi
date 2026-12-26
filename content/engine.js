@@ -205,6 +205,29 @@
           ui.setStatus(root.TingyiErrors?.friendly(error, "PDF 导出失败") || "PDF 导出失败", "error");
         }
       },
+      openNotes: async (study) => {
+        try {
+          const title = study.title || adapter.title?.() || "听译笔记";
+          const res = await chrome.runtime.sendMessage({
+            type: "open-notes",
+            title,
+            markdown: study.markdown || "",
+          });
+          if (!res?.ok) ui.setStatus(root.TingyiErrors?.friendly(res?.error, "无法打开笔记页面") || "无法打开笔记页面", "error");
+          else ui.setStatus("已在新标签页打开笔记", "info");
+        } catch (error) {
+          ui.setStatus(root.TingyiErrors?.friendly(error, "无法打开笔记页面") || "无法打开笔记页面", "error");
+        }
+      },
+      onOpenSettings: () => {
+        ui.closeSheet();
+        openPanel();
+        panel.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+      },
+      onSheetClosed: () => {
+        if (toolsButton.isConnected && !toolsButton.hidden) toolsButton.focus({ preventScroll: true });
+        else if (button.isConnected) button.focus({ preventScroll: true });
+      },
     });
 
     function setStatus(text, kind = "info") {
@@ -947,20 +970,35 @@
       }
       const error = response?.error || "语音暂不可用";
       if (root.TingyiLang.unsupportedVoiceError(error)) {
+        const explicitVoiceRejection = /Unsupported voice/i.test(String(error || ""));
         root.TingyiLang.markVoiceFailed(voice);
         const next = root.TingyiLang.fallbackVoice(state.settings);
         if (next && next !== voice) {
+          const nextVoice = root.TingyiLang.findVoice?.(next);
+          const fallbackPatch = nextVoice?.gender ? { voice: next, gender: nextVoice.gender } : { voice: next };
           setStatus("这个音色暂时不可用，已改用可用音色", "info");
-          state.settings = { ...state.settings, voice: next };
-          if (savedSettings) savedSettings = { ...savedSettings, voice: next };
+          state.settings = { ...state.settings, ...fallbackPatch };
+          if (savedSettings) savedSettings = { ...savedSettings, ...fallbackPatch };
           reflect();
-          root.TingyiSettings.save({ voice: next }).catch(() => {});
-          const retry = await chrome.runtime.sendMessage({ type: "tts", text, voice: next }).catch(() => null);
+          root.TingyiSettings.save(fallbackPatch).catch(() => {});
+          const retry = await chrome.runtime.sendMessage({
+            type: "tts",
+            text,
+            voice: next,
+            fallbackFrom: explicitVoiceRejection ? "" : voice,
+          }).catch(() => null);
           if (retry?.ok && retry.audio) {
             root.TingyiLang.clearVoiceFailed?.(next);
             return retry.audio;
           }
-          if (root.TingyiLang.unsupportedVoiceError(retry?.error)) root.TingyiLang.markVoiceFailed(next);
+          if (root.TingyiLang.unsupportedVoiceError(retry?.error)) {
+            if (/Unsupported voice/i.test(String(retry?.error || ""))) {
+              root.TingyiLang.markVoiceFailed(next);
+            } else if (!explicitVoiceRejection) {
+              // Both voices failed with bare 1007 on the same payload: likely text rejection, not dead voices.
+              root.TingyiLang.clearVoiceFailed?.(voice);
+            }
+          }
         }
       }
       throw new Error(error);
@@ -1057,33 +1095,19 @@
       audio.preservesPitch = true;
       audio.volume = state.settings.dubbed / 100;
       audio.playbackRate = rate;
-      audio.onended = () => {
-        if (state.clip !== audio) return;
+      let started = false;
+      let fellBack = false;
+      const fallbackToWebAudio = () => {
+        if (fellBack || started || state.clip !== audio) return;
+        fellBack = true;
         releaseClip(audio);
         state.clip = null;
-        finish();
-      };
-      audio.onerror = () => {
-        if (state.clip !== audio) return;
-        releaseClip(audio);
-        state.clip = null;
-        finish();
-      };
-      audio.onplaying = () => {
-        if (state.clip !== audio) return;
-        beginDuck(video);
-        playingStatus(segment);
-      };
-      state.clip = audio;
-      state.clipEnd = end;
-      state.playing = index;
-      state.playedRate = vRate;
-      audio.play().catch(() => {
-        if (state.clip !== audio || video.paused || state.buffering) return;
+        if (video.paused || state.buffering) {
+          state.playing = -1;
+          return;
+        }
         // Some hosts disallow data: media. The decoded Web Audio buffer
         // works there without changing the host page's security policy.
-        releaseClip(audio);
-        state.clip = null;
         ensureContext();
         const source = state.ctx.createBufferSource();
         source.buffer = buffer;
@@ -1111,6 +1135,35 @@
           state.sourceFit = 0;
           finish();
         }
+      };
+      audio.onended = () => {
+        if (state.clip !== audio) return;
+        releaseClip(audio);
+        state.clip = null;
+        finish();
+      };
+      audio.onerror = () => {
+        if (state.clip !== audio) return;
+        if (!started && buffer) {
+          fallbackToWebAudio();
+          return;
+        }
+        releaseClip(audio);
+        state.clip = null;
+        finish();
+      };
+      audio.onplaying = () => {
+        if (state.clip !== audio) return;
+        started = true;
+        beginDuck(video);
+        playingStatus(segment);
+      };
+      state.clip = audio;
+      state.clipEnd = end;
+      state.playing = index;
+      state.playedRate = vRate;
+      audio.play().catch(() => {
+        fallbackToWebAudio();
       });
     }
 
@@ -1694,7 +1747,7 @@
             continue;
           }
           if (key === state.videoKey && (state.segments.length || state.mode === "asr" || state.mode === "no-captions")) continue;
-          if (adapter.id === "youtube" && !adapter.video?.()) {
+          if (!adapter.video?.()) {
             if (state.videoKey) resetMedia();
             state.videoKey = "";
             continue;
@@ -1917,8 +1970,9 @@
 
     async function translateStudyFields(study) {
       const target = state.settings?.targetLang || "zh-CN";
-      const source = state.sourceLang || "en";
-      if (!study?.ok || state.skipTranslation || root.TingyiLang.sameLanguage(source, target)) return;
+      const source = state.sourceLang || "auto";
+      const sameLang = Boolean(state.sourceLang && !root.TingyiLang.isAuto(state.sourceLang) && root.TingyiLang.sameLanguage(state.sourceLang, target));
+      if (!study?.ok || state.skipTranslation || sameLang) return;
       const pieces = [study.overview];
       study.chapters.forEach((chapter) => {
         pieces.push(chapter.title);
@@ -1955,7 +2009,7 @@
           .map((segment) => segment.source)
           .filter(Boolean);
         if (!source.length) continue;
-        const translated = await translateStudyLines(source, state.sourceLang || "en");
+        const translated = await translateStudyLines(source, state.sourceLang || "auto");
         const mini = {
           ok: true,
           chapters: [{
@@ -2041,14 +2095,16 @@
         ? await polishing
         : await Promise.race([polishing, wait(1200).then(() => "")]);
       const target = state.settings?.targetLang || "zh-CN";
-      const canTranslate = !state.skipTranslation && !root.TingyiLang.sameLanguage(state.sourceLang || "en", target);
+      const studySource = state.sourceLang || "auto";
+      const sameSource = Boolean(state.sourceLang && !root.TingyiLang.isAuto(state.sourceLang) && root.TingyiLang.sameLanguage(state.sourceLang, target));
+      const canTranslate = !state.skipTranslation && !sameSource;
       if (!extra) {
         // Free path: translate every caption line in each chapter into the
         // target language, then condense. Field-only translation left English
         // titles and dropped oven/cooling details after a stiff rewrite.
         if (canTranslate) {
           for (const chapter of study.chapters) {
-            const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
+            const translatedLines = await chapterTranslatedLines(chapter, segments, studySource);
             const referent = root.TingyiNotes.referentOf(translatedLines);
             const bullets = translatedLines
               .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
@@ -2081,7 +2137,7 @@
       let rewritten = 0;
       if (canTranslate) {
         for (const chapter of study.chapters) {
-          const translatedLines = await chapterTranslatedLines(chapter, segments, state.sourceLang || "en");
+          const translatedLines = await chapterTranslatedLines(chapter, segments, studySource);
           const referent = root.TingyiNotes.referentOf(translatedLines);
           const bullets = translatedLines
             .map((line) => root.TingyiNotes.resolvePronoun(line, referent))
@@ -2139,6 +2195,15 @@
       toggle();
       closePanel();
     });
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (ui.sheet && !ui.sheet.hidden) ui.closeSheet();
+        openPanel();
+        panel.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+      }
+    });
     toolsButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -2167,7 +2232,9 @@
       if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       const target = event.composedPath?.()[0] || event.target;
       const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable || !adapter.video?.()) return;
+      const isTextInput = tag === "INPUT"
+        && /^(?:text|search|url|tel|email|password|number|date|time|datetime-local|month|week)$/i.test(target.type || "text");
+      if (isTextInput || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable || !adapter.video?.()) return;
       event.preventDefault();
       event.stopPropagation();
       toggle();
@@ -2307,15 +2374,17 @@
       }
     }, events);
     observer.observe(document.documentElement, { childList: true, subtree: true });
-    Promise.all([
-      root.TingyiSettings.load(),
-      chrome.storage.local.get("tingyiVoiceHealth").catch(() => ({})),
-    ]).then(([settings, stored]) => {
-      root.TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
-      if (lifetime.signal.aborted) return;
-      const voice = root.TingyiLang.voiceFor(settings);
-      acceptSettings(voice === settings.voice ? settings : { ...settings, voice });
-    });
+    chrome.storage.local.get("tingyiVoiceHealth")
+      .catch(() => ({}))
+      .then((stored) => {
+        root.TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
+        return root.TingyiSettings.load();
+      })
+      .then((settings) => {
+        if (lifetime.signal.aborted) return;
+        const voice = root.TingyiLang.voiceFor(settings);
+        acceptSettings(voice === settings.voice ? settings : { ...settings, voice });
+      });
     root.__tingyiEngine = api;
     return api;
   }
