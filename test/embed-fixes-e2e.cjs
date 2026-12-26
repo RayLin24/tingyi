@@ -96,15 +96,29 @@ async function attachMedia(page) {
   await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
 }
 
-async function disablePageTranslator(page) {
+async function disablePageTranslator(worker, page) {
   await page.evaluate(() => {
     Object.defineProperty(window, "Translator", { value: undefined, configurable: true });
   });
+  await worker.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({});
+    for (const target of tabs) {
+      if (!target?.id || target.url !== url) continue;
+      await chrome.scripting.executeScript({
+        target: { tabId: target.id, allFrames: true },
+        func: () => {
+          Object.defineProperty(globalThis, "Translator", { value: undefined, configurable: true });
+        },
+      });
+    }
+  }, page.url());
 }
 
 async function run() {
+  const headless = process.env.TY_HEADLESS === "1";
   const ctx = await chromium.launchPersistentContext("", {
-    headless: process.env.TY_HEADLESS === "1",
+    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : headless ? { channel: "chromium" } : {}),
+    headless,
     locale: "zh-CN",
     viewport: { width: 900, height: 560 },
     bypassCSP: true,
@@ -156,7 +170,7 @@ async function run() {
     embed.on("pageerror", (err) => errors.push(err.message));
     await embed.goto("https://www.youtube.com/embed/testingvid1");
     await attachMedia(embed);
-    await disablePageTranslator(embed);
+    await disablePageTranslator(worker, embed);
     await embed.locator('button.ty-btn[aria-label="听译"]').waitFor();
     assert.equal(await embed.locator('button.ty-btn[aria-label="听译"]').evaluate((node) => node.classList.contains("ty-btn-float")), true);
 
@@ -200,7 +214,7 @@ async function run() {
     fail.on("pageerror", (err) => errors.push(err.message));
     await fail.goto("https://www.youtube.com/embed/testingvid1");
     await attachMedia(fail);
-    await disablePageTranslator(fail);
+    await disablePageTranslator(worker, fail);
     failTranslate = true;
     await fail.keyboard.press("Shift+d");
     const badge = fail.locator(".ty-badge");

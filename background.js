@@ -92,8 +92,11 @@ async function closeOffscreenQuiet() {
   });
 }
 
+function offscreenWarming(error) {
+  return /本机日语音色还没加载/.test(String(error || ""));
+}
+
 async function ensureOffscreen() {
-  if (await offscreenExists()) return;
   return withOffscreenLock(async () => {
     if (await offscreenExists()) return;
     try {
@@ -114,16 +117,19 @@ async function askOffscreen(text, voice) {
   let misses = 0;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     let dead = false;
+    let warming = false;
     try {
       await ensureOffscreen();
       const result = await chrome.runtime.sendMessage({ type: "tts-offscreen", target: "offscreen", text, voice });
       if (result?.ok && result.audio) return result;
       lastError = result?.error || lastError;
-      dead = !result || channelDead(result.error);
-      if (!dead) return { ok: false, error: lastError };
+      warming = offscreenWarming(result?.error);
+      dead = !warming && (!result || channelDead(result.error));
+      if (!dead && !warming) return { ok: false, error: lastError };
     } catch (error) {
       lastError = error?.message || lastError;
-      dead = channelDead(lastError) || /single offscreen/i.test(lastError);
+      warming = offscreenWarming(lastError);
+      dead = !warming && (channelDead(lastError) || /single offscreen/i.test(lastError));
     }
     if (dead) {
       misses += 1;
@@ -223,6 +229,14 @@ function speakSystemTts(message, sender) {
     }
     // getVoices and start are asynchronous. A seek/stop before either one
     // completes must not cause an old sentence to speak over the next one.
+    if (activeSpeech) {
+      const previous = activeSpeech;
+      activeSpeech = null;
+      if (previous.started) {
+        try { chrome.tts.stop(); } catch { /* already stopped */ }
+      }
+      previous.finish({ ok: false, error: "已停止朗读" });
+    }
     const speech = { owner: speechOwner(sender), tabId: sender.tab?.id ?? null, started: false, audible: false, finish };
     activeSpeech = speech;
     const timer = setTimeout(() => {
@@ -291,6 +305,13 @@ chrome.tabs?.onRemoved?.addListener((tabId) => {
   stopSystemTtsByTab(tabId);
 });
 
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+  if (changeInfo?.status === "loading" || changeInfo?.url) {
+    topVideoAt.delete(tabId);
+    stopSystemTtsByTab(tabId);
+  }
+});
+
 chrome.permissions?.onRemoved?.addListener((removed) => {
   const origins = removed?.origins;
   if (!Array.isArray(origins) || !origins.length) return;
@@ -303,42 +324,83 @@ chrome.permissions?.onRemoved?.addListener((removed) => {
     }
     const ids = [...gone].map(scriptId);
     if (ids.length && chrome.scripting?.unregisterContentScripts) {
-      await chrome.scripting.unregisterContentScripts({ ids }).catch(() => {});
+      await Promise.all(ids.map((id) => chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => {})));
     }
   }).catch(() => {});
 });
 
-function transcribeOffscreen(audio, language) {
-  return ensureOffscreen().then(async () => {
-    let result = null;
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      try {
-        result = await chrome.runtime.sendMessage({
-          type: "asr-offscreen",
-          audio,
-          language: language || "",
-        });
-      } catch (error) {
-        result = { ok: false, error: error?.message || String(error) };
-      }
-      if (result?.ok || (result && !/没有回应|Receiving end|message channel closed/.test(result.error || ""))) return result;
-      if (channelDead(result?.error)) await closeOffscreenQuiet();
-      await ensureOffscreen().catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 500));
+async function transcribeOffscreen(audio, language, isAborted = () => false) {
+  let result = null;
+  let misses = 0;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (isAborted()) return { ok: false, error: "听写已取消" };
+    try {
+      await ensureOffscreen();
+      if (isAborted()) return { ok: false, error: "听写已取消" };
+      result = await chrome.runtime.sendMessage({
+        type: "asr-offscreen",
+        audio,
+        language: language || "",
+      });
+    } catch (error) {
+      result = { ok: false, error: error?.message || String(error) };
     }
-    return result || { ok: false, error: "听写页面没有回应" };
-  });
+    const dead = !result || channelDead(result.error) || /single offscreen/i.test(result.error || "");
+    if (result?.ok || !dead) return result;
+    misses += 1;
+    if (misses >= 2) {
+      await closeOffscreenQuiet();
+      misses = 0;
+    }
+    if (isAborted()) return { ok: false, error: "听写已取消" };
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return result || { ok: false, error: "听写页面没有回应" };
+}
+
+async function askTopicsOffscreen(pairs) {
+  let lastError = "章节分析页面没有回应";
+  let misses = 0;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    let dead = false;
+    try {
+      await ensureOffscreen();
+      const result = await chrome.runtime.sendMessage({ type: "topics-offscreen", pairs: pairs || [] });
+      if (result?.ok) return result;
+      lastError = result?.error || lastError;
+      dead = !result || channelDead(result.error);
+      if (!dead) return result || { ok: false, error: lastError, scores: [] };
+    } catch (error) {
+      lastError = error?.message || lastError;
+      dead = channelDead(lastError) || /single offscreen/i.test(lastError);
+    }
+    if (dead) {
+      misses += 1;
+      if (misses >= 2) {
+        await closeOffscreenQuiet();
+        misses = 0;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  return { ok: false, error: lastError, scores: [] };
 }
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "tingyi-asr") return;
+  let disconnected = false;
+  port.onDisconnect?.addListener(() => {
+    disconnected = true;
+  });
   port.onMessage.addListener((message) => {
-    if (message?.type !== "asr-transcribe") return;
-    transcribeOffscreen(message.audio, message.language)
+    if (message?.type !== "asr-transcribe" || disconnected) return;
+    transcribeOffscreen(message.audio, message.language, () => disconnected)
       .then((result) => {
+        if (disconnected) return;
         try { port.postMessage(result); } catch { /* the page already moved on */ }
       })
       .catch((error) => {
+        if (disconnected) return;
         try { port.postMessage({ ok: false, error: error?.message || String(error) }); } catch { /* gone */ }
       });
   });
@@ -423,8 +485,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "topics") {
-    ensureOffscreen()
-      .then(() => chrome.runtime.sendMessage({ type: "topics-offscreen", pairs: message.pairs || [] }))
+    askTopicsOffscreen(message.pairs || [])
       .then((result) => sendResponse(result || { ok: false, scores: [] }))
       .catch((error) => sendResponse({ ok: false, error: error?.message || String(error), scores: [] }));
     return true;
@@ -472,11 +533,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "allow-origin" && typeof message.pattern === "string") {
-    chrome.storage.local.get(ALLOWED_KEY).then(async (stored) => {
+    registerPattern(message.pattern).then(async () => {
+      const stored = await chrome.storage.local.get(ALLOWED_KEY);
       const patterns = new Set(stored[ALLOWED_KEY] || []);
       patterns.add(message.pattern);
       await chrome.storage.local.set({ [ALLOWED_KEY]: [...patterns] });
-      await registerPattern(message.pattern);
       if (message.tabId) {
         await chrome.scripting.insertCSS({
           target: { tabId: message.tabId, allFrames: true },

@@ -422,9 +422,10 @@ async function verifyStartupControls(ctx, worker, errors) {
 }
 
 async function run() {
+  const headless = process.env.TY_HEADLESS === "1";
   const ctx = await chromium.launchPersistentContext("", {
-    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : {}),
-    headless: process.env.TY_HEADLESS === "1", locale: "zh-CN", viewport: { width: 1150, height: 730 },
+    ...(process.env.TY_CHROME ? { executablePath: process.env.TY_CHROME } : headless ? { channel: "chromium" } : {}),
+    headless, locale: "zh-CN", viewport: { width: 1150, height: 730 },
     bypassCSP: true,
     ignoreDefaultArgs: ["--disable-extensions"],
     args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required", "--disable-extensions-except=" + ext, "--load-extension=" + ext, "--no-sandbox"],

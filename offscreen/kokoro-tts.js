@@ -44,6 +44,14 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
+let inferChain = Promise.resolve();
+
+function withInferLock(task) {
+  const run = inferChain.then(task, task);
+  inferChain = run.catch(() => {});
+  return run;
+}
+
 async function speak(text, voiceId) {
   const spoken = String(text || "").trim();
   if (!spoken) throw new Error("没有可朗读的文本");
@@ -53,9 +61,13 @@ async function speak(text, voiceId) {
   if (!phonemes) throw new Error("这句话没有读出日语音素");
   const tts = await model();
   const { input_ids: ids } = tts.tokenizer(phonemes, { truncation: true });
-  const audio = await tts.generate_from_ids(ids, { voice, speed: 1 });
+  // ONNX Runtime Web rejects overlapping runs on the same WASM session.
+  const audio = await withInferLock(() => tts.generate_from_ids(ids, { voice, speed: 1 }));
   const wav = new Uint8Array(audio.toWav());
   return { audio: bytesToBase64(wav), phonemes, bytes: wav.byteLength };
 }
 
 globalThis.TingyiKokoro = { speak };
+if (typeof globalThis.dispatchEvent === "function" && typeof Event === "function") {
+  globalThis.dispatchEvent(new Event("tingyi-kokoro-ready"));
+}

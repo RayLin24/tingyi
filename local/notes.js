@@ -14,13 +14,21 @@ function downloadBytes(filename, bytes, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-chrome.storage.session.get("tingyiNotes").then(({ tingyiNotes }) => {
-  const notes = tingyiNotes || { title: "听译笔记", markdown: "没有笔记内容。" };
+chrome.storage.session.get("tingyiNotes").catch(() => ({})).then((stored) => {
+  const tingyiNotes = stored?.tingyiNotes;
+  const hasNotes = Boolean(tingyiNotes?.markdown && String(tingyiNotes.markdown).trim());
+  const notes = hasNotes ? tingyiNotes : { title: "听译笔记", markdown: "没有笔记内容。" };
   const title = notes.title || "听译笔记";
   document.title = title;
   doc.innerHTML = TingyiNotes.markdownToHtml(notes.markdown || "");
   const wordBtn = document.querySelector("[data-word]");
   const pdfBtn = document.querySelector("[data-pdf]");
+  if (!hasNotes) {
+    if (wordBtn) wordBtn.disabled = true;
+    if (pdfBtn) pdfBtn.disabled = true;
+    setStatus("当前没有可导出的笔记内容");
+    return;
+  }
 
   wordBtn.addEventListener("click", () => {
     try {
