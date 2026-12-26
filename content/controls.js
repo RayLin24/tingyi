@@ -222,7 +222,11 @@
       main.inert = false;
       const target = lastSheetFocus;
       lastSheetFocus = null;
-      if (target?.isConnected) target.focus({ preventScroll: true });
+      if (target?.isConnected && !(container.hidden && container.contains(target))) {
+        target.focus({ preventScroll: true });
+      } else {
+        options.onSheetClosed?.();
+      }
       options.onPlace?.();
     }
 
@@ -567,19 +571,28 @@
       statusMirror.hidden = true;
       const body = el("div", "ty-list");
       sheet.append(statusMirror, body);
+      header.querySelector("button")?.focus({ preventScroll: true });
       requestAnimationFrame(() => options.onPlace?.());
       return body;
     }
 
     function openMenu() {
       const list = openSheet("视频工具");
-      for (const [key, title, glyph] of [
+      const items = [
         ["transcript", "逐句对照与校对", "subs"],
         ["chapters", "章节速览", "list"],
         ["notes", "学习笔记", "pencil"],
         ["glossary", "术语表", "terms"],
-      ]) {
+      ];
+      if (!popup && options.onOpenSettings) {
+        items.push(["settings", "声音与字幕设置", "adjust"]);
+      }
+      for (const [key, title, glyph] of items) {
         const row = button(title, "ty-menu-item", () => {
+          if (key === "settings") {
+            options.onOpenSettings?.();
+            return;
+          }
           if (key === "notes") options.prepareSummary?.();
           open(key);
         }, glyph);
@@ -623,12 +636,22 @@
       translation.rows = 3;
       translation.maxLength = 420;
       const replay = button("重听", "ty-plain", () => options.onSeek?.(rows[at].start), "play");
-      const restore = button("还原", "ty-plain", () => options.correct?.(rows[at], null));
+      const restore = button("还原", "ty-plain", () => {
+        options.correct?.(rows[at], null);
+        if (!sheet.hidden) {
+          draw(at);
+          setStatus("已还原初始译文", "info");
+        }
+      });
       restore.title = "还原初始译文并重听";
       const apply = button("修改并重听", "ty-do", () => {
         const value = translation.value.replace(/\s+/g, " ").trim();
         if (!value) return;
         options.correct?.(rows[at], value);
+        if (!sheet.hidden) {
+          draw(at);
+          setStatus("已更新本句译文", "info");
+        }
       });
       const actions = el("div", "ty-row ty-apply");
       actions.append(replay, restore, apply);
@@ -710,6 +733,7 @@
       }
       list.append(searchBar, matches, editor);
       draw(at);
+      search.focus({ preventScroll: true });
     }
 
     async function openStudy(kind) {
@@ -750,11 +774,19 @@
           button("Word", "ty-do", () => options.downloadWord?.(study)),
           pdfBtn,
         );
+        if (options.openNotes) {
+          const readerBtn = button("新标签页", "ty-plain", () => options.openNotes?.(study));
+          readerBtn.dataset.openNotes = "";
+          bar.append(readerBtn);
+        }
         const preview = el("div", "ty-md");
-        preview.lang = "zh-CN";
+        preview.lang = settings.targetLang || "zh-CN";
         preview.innerHTML = root.TingyiNotes.markdownToHtml(study.markdown);
         list.append(bar, preview);
       }
+      const firstAction = list.querySelector("button:not(:disabled)");
+      if (firstAction) firstAction.focus({ preventScroll: true });
+      else sheet.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
       options.onPlace?.();
     }
 
@@ -989,7 +1021,7 @@
               event.preventDefault();
             }
           }
-          event.stopPropagation();
+          if (!popup || type !== "keydown") event.stopPropagation();
         });
       }
     }

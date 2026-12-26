@@ -28,14 +28,39 @@ chrome.storage.session.get("tingyiNotes").catch(() => ({})).then((stored) => {
   doc.innerHTML = TingyiNotes.markdownToHtml(notes.markdown || "");
   const wordBtn = document.querySelector("[data-word]");
   const pdfBtn = document.querySelector("[data-pdf]");
+  const mdBtn = document.querySelector("[data-md]");
+  const copyBtn = document.querySelector("[data-copy]");
+  const printBtn = document.querySelector("[data-print]");
+  const actionButtons = [wordBtn, pdfBtn, mdBtn, copyBtn, printBtn].filter(Boolean);
   if (!hasNotes) {
-    if (wordBtn) wordBtn.disabled = true;
-    if (pdfBtn) pdfBtn.disabled = true;
+    actionButtons.forEach((btn) => { btn.disabled = true; });
     setStatus("当前没有可导出的笔记内容", "info");
     return;
   }
-  if (wordBtn) wordBtn.disabled = false;
-  if (pdfBtn) pdfBtn.disabled = false;
+  actionButtons.forEach((btn) => { btn.disabled = false; });
+
+  mdBtn?.addEventListener("click", () => {
+    try {
+      const filename = TingyiNotes.safeFilename(title, "听译笔记", "md");
+      downloadBytes(filename, notes.markdown || "", "text/markdown;charset=utf-8");
+      setStatus("已开始下载 Markdown", "info");
+    } catch (error) {
+      setStatus(globalThis.TingyiErrors?.friendly(error, "Markdown 导出失败，请重试") || "Markdown 导出失败，请重试", "error");
+    }
+  });
+
+  copyBtn?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(notes.markdown || "");
+      setStatus("已复制 Markdown", "info");
+    } catch {
+      setStatus("复制失败，请手动选中复制或下载 Markdown", "error");
+    }
+  });
+
+  printBtn?.addEventListener("click", () => {
+    window.print();
+  });
 
   wordBtn?.addEventListener("click", () => {
     try {

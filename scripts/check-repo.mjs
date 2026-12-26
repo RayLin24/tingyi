@@ -69,6 +69,27 @@ function checkKnownDubHostParity(manifest) {
   return [...new Set(missing)];
 }
 
+function checkSharedScriptParity(manifest) {
+  const multiEntry = (manifest.content_scripts || []).find((entry) => (entry.js || []).includes("content/sites/multi.js"));
+  const ytEntry = (manifest.content_scripts || []).find((entry) => (entry.js || []).includes("content/sites/youtube.js"));
+  const playerHtml = readFileSync(join(root, "local/player.html"), "utf8");
+  const playerScripts = [...playerHtml.matchAll(/<script\s+src="\.\.\/([^"]+)"/gi)].map((m) => m[1]);
+  const errors = [];
+  if (!manifest.minimum_chrome_version) {
+    errors.push("manifest.json 缺少 minimum_chrome_version");
+  }
+  if (!multiEntry || !ytEntry) return [...errors, "无法定位 manifest.json youtube.js 或 multi.js 内容脚本"];
+  const sharedBase = multiEntry.js.filter((item) => item !== "content/sites/multi.js");
+  const ytShared = ytEntry.js.filter((item) => item !== "content/sites/youtube.js" && item !== "lib/youtube-url.js");
+  if (ytShared.join("|") !== sharedBase.join("|")) {
+    errors.push(`manifest.json youtube.js 与 multi.js 共享脚本列表不一致:\n  youtube: ${ytShared.join(", ")}\n  multi:   ${sharedBase.join(", ")}`);
+  }
+  if (playerScripts.join("|") !== sharedBase.join("|")) {
+    errors.push(`local/player.html 与 manifest.json multi.js 共享脚本列表不一致:\n  player: ${playerScripts.join(", ")}\n  multi:  ${sharedBase.join(", ")}`);
+  }
+  return errors;
+}
+
 const errors = [];
 const { manifest, error: manifestError } = readManifestSafe();
 let audit = { ok: false, errors: [], manifest: null, referenced: [] };
@@ -78,6 +99,7 @@ if (manifestError) {
   audit = validateExtensionFiles(root);
   if (!audit.ok) errors.push(...audit.errors);
   errors.push(...checkGenericFilesParity(manifest));
+  errors.push(...checkSharedScriptParity(manifest));
   errors.push(...checkKnownDubHostParity(manifest));
 }
 

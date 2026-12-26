@@ -1,5 +1,7 @@
 (function () {
   if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(location.hostname) || location.hostname === "youtu.be") return;
+  if (globalThis.__tingyiMultiLoaded) return;
+  globalThis.__tingyiMultiLoaded = true;
 
   function hostname() {
     return location.hostname.replace(/^www\./, "").toLowerCase();
@@ -97,26 +99,38 @@
   const captured = [];
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.data?.source !== "tingyi" || event.data.type !== "caption-file") return;
-    captured.push({
-      url: String(event.data.url || ""),
-      text: String(event.data.text || ""),
-      pageKey: site.key(),
-      href: location.href,
-    });
+    const url = String(event.data.url || "");
+    const text = String(event.data.text || "");
+    const pageKey = site.key();
+    const href = String(event.data.href || location.href);
+    const existing = captured.findIndex((item) => item.url === url && item.href === href);
+    if (existing !== -1) captured.splice(existing, 1);
+    captured.push({ url, text, pageKey, href });
     if (captured.length > 10) captured.shift();
   });
 
+  function pingHook() {
+    try {
+      window.postMessage({ source: "tingyi-cs", type: "caption-ping" }, "*");
+    } catch { /* ignore */ }
+  }
+
   function injectHook() {
-    if (document.documentElement.dataset.tingyiCaptionHook) return;
-    document.documentElement.dataset.tingyiCaptionHook = "1";
-    const script = document.createElement("script");
-    script.src = chrome.runtime.getURL("page/caption-hook.js");
-    script.onload = () => script.remove();
-    script.onerror = () => {
-      delete document.documentElement.dataset.tingyiCaptionHook;
-      script.remove();
-    };
-    (document.head || document.documentElement).append(script);
+    if (!document.documentElement.dataset.tingyiCaptionHook) {
+      document.documentElement.dataset.tingyiCaptionHook = "1";
+      const script = document.createElement("script");
+      script.src = chrome.runtime.getURL("page/caption-hook.js");
+      script.onload = () => {
+        script.remove();
+        pingHook();
+      };
+      script.onerror = () => {
+        delete document.documentElement.dataset.tingyiCaptionHook;
+        script.remove();
+      };
+      (document.head || document.documentElement).append(script);
+    }
+    pingHook();
   }
 
   function mainVideo() {
@@ -260,10 +274,46 @@
     return null;
   }
 
+  function inferCaptionLang(url, text) {
+    const normalizeCandidate = (raw) => {
+      const code = String(raw || "").trim().replaceAll("_", "-");
+      if (!code || code.length > 16 || !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})*$/i.test(code)) return "";
+      if (typeof TingyiLang?.isAuto === "function" && TingyiLang.isAuto(code)) return "";
+      const matched = TingyiLang?.byCode?.(code);
+      if (matched) return matched.code;
+      const base = code.toLowerCase().split("-")[0];
+      const baseMatch = TingyiLang?.byCode?.(base);
+      return baseMatch ? code : "";
+    };
+    const header = String(text || "").slice(0, 320).match(/(?:^|\n)Language\s*:\s*([A-Za-z0-9_-]{2,16})/i);
+    if (header) {
+      const fromHeader = normalizeCandidate(header[1]);
+      if (fromHeader) return fromHeader;
+    }
+    try {
+      const parsed = new URL(String(url || ""), location.href);
+      for (const param of ["tlang", "lang", "srclang", "language", "locale", "hl"]) {
+        const value = normalizeCandidate(parsed.searchParams.get(param));
+        if (value) return value;
+      }
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      const last = segments.at(-1) || "";
+      const stem = last.replace(/\.(?:vtt|srt|ass|ssa|json|xml)$/i, "");
+      for (const token of stem.split(/[._]/).reverse()) {
+        const value = normalizeCandidate(token);
+        if (value) return value;
+      }
+      const parent = segments.length >= 2 ? normalizeCandidate(segments.at(-2)) : "";
+      if (parent) return parent;
+    } catch { /* ignore unparseable url */ }
+    return "";
+  }
+
   function fromCaptured(settings) {
     const currentKey = site.key();
     const currentHref = location.href;
-    for (let index = captured.length - 1; index >= 0; index -= 1) {
+    const candidates = [];
+    for (let index = 0; index < captured.length; index += 1) {
       const item = captured[index];
       const earlyKeyMatch = item.href === currentHref
         && (item.pageKey === `${currentHref}::` || item.pageKey === "" || item.pageKey === location.pathname);
@@ -271,11 +321,23 @@
       if (currentKey && item.pageKey && item.pageKey !== currentKey && !earlyKeyMatch) continue;
       if (!currentKey && item.href && item.href !== currentHref) continue;
       const cues = TingyiSubs.parseCaptionFile(item.text);
-      if (cues.length) {
-        return { cues, sourceLang: "", skipTranslation: false, note: "" };
-      }
+      if (!cues.length) continue;
+      const sourceLang = inferCaptionLang(item.url, item.text);
+      const targetMatch = Boolean(sourceLang && settings?.targetLang && TingyiLang.sameLanguage(sourceLang, settings.targetLang));
+      const sourceMatch = Boolean(sourceLang && settings?.sourceLang && settings.sourceLang !== "auto"
+        && TingyiLang.sameLanguage(sourceLang, settings.sourceLang));
+      const score = (targetMatch ? 4 : 0) + (sourceMatch ? 2 : 0) + (sourceLang ? 1 : 0);
+      candidates.push({ cues, sourceLang, skipTranslation: targetMatch, score, index });
     }
-    return null;
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => (b.score - a.score) || (b.index - a.index));
+    const best = candidates[0];
+    return {
+      cues: best.cues,
+      sourceLang: best.sourceLang,
+      skipTranslation: best.skipTranslation,
+      note: best.skipTranslation ? "视频自带字幕" : "",
+    };
   }
 
   async function fetchBiliSubtitle(item, signal = null) {
@@ -419,6 +481,11 @@
       if (!video || signal?.aborted) return null;
       const tracks = await tracksFromVideo(video, settings, signal);
       if (tracks?.cues?.length) return tracks;
+      if (!captured.length) {
+        pingHook();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        if (signal?.aborted) return null;
+      }
       const hooked = fromCaptured(settings);
       if (hooked?.cues?.length) return hooked;
       return null;

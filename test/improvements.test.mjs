@@ -376,7 +376,8 @@ test("7. background.js stops active system TTS and cleans state when owner tab c
   onPermRemoved({ origins: ["https://example.com/*"] });
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(store.tingyiAllowed, ["https://keep.com/*"]);
-  assert.equal(unregistered.length, 1);
+  assert.equal(unregistered.length, 2);
+  assert.ok(unregistered.some((id) => id.endsWith("m")));
 });
 
 test("8. TingyiNotes.safeFilename sanitizes illegal characters for note and subtitle exports", () => {

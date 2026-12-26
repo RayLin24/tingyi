@@ -75,7 +75,10 @@ async function parseSubtitleFile(file) {
     };
   }
   try {
-    const parsed = TingyiSubs.parseCaptionFile(await file.text());
+    const rawText = typeof file.arrayBuffer === "function" && typeof TingyiSubs.decodeSubtitleBytes === "function"
+      ? TingyiSubs.decodeSubtitleBytes(await file.arrayBuffer())
+      : await file.text();
+    const parsed = TingyiSubs.parseCaptionFile(rawText);
     if (!parsed.length) {
       return {
         ok: false,
@@ -105,26 +108,42 @@ async function loadSubtitleFile(file) {
   const token = ++subToken;
   const result = await parseSubtitleFile(file);
   if (token !== subToken) return;
-  cues = result.ok ? result.cues : null;
-  if (result.ok || video.src) key = `local:${++revision}`;
-  showHint(result.text, result.kind);
+  if (result.ok) {
+    cues = result.cues;
+    if (video.src) key = `local:${++revision}`;
+    showHint(result.text, result.kind);
+  } else {
+    const suffix = cues?.length ? "（已保留当前字幕）" : "";
+    showHint(`${result.text}${suffix}`, result.kind);
+  }
 }
 
 videoInput.addEventListener("change", () => {
   const file = videoInput.files?.[0];
   if (file) loadVideoFile(file, true);
+  videoInput.blur();
 });
 
 subsInput.addEventListener("change", async () => {
   const file = subsInput.files?.[0];
   if (file) await loadSubtitleFile(file);
   subsInput.value = "";
+  subsInput.blur();
 });
 
 video.addEventListener("error", () => {
   if (!video.src) return;
   showHint("无法播放该媒体文件，浏览器可能不支持此编码格式。", "error");
 });
+
+function toggleStageFullscreen() {
+  if (!stage) return;
+  if (document.fullscreenElement === stage) {
+    document.exitFullscreen?.().catch(() => {});
+  } else {
+    stage.requestFullscreen?.().catch(() => {});
+  }
+}
 
 function syncFullscreenButton() {
   if (!fullscreenBtn) return;
@@ -135,12 +154,10 @@ function syncFullscreenButton() {
 }
 
 if (fullscreenBtn && stage) {
-  fullscreenBtn.addEventListener("click", () => {
-    if (document.fullscreenElement === stage) {
-      document.exitFullscreen?.().catch(() => {});
-    } else {
-      stage.requestFullscreen?.().catch(() => {});
-    }
+  fullscreenBtn.addEventListener("click", toggleStageFullscreen);
+  video.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    toggleStageFullscreen();
   });
   document.addEventListener("fullscreenchange", syncFullscreenButton);
   syncFullscreenButton();

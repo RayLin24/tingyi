@@ -193,7 +193,9 @@ document.addEventListener("keydown", (event) => {
   if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   const target = event.target;
   const tag = target?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+  const isTextInput = tag === "INPUT"
+    && /^(?:text|search|url|tel|email|password|number|date|time|datetime-local|month|week)$/i.test(target.type || "text");
+  if (isTextInput || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
   if (!app.querySelector("[data-pop]")?.hidden || !app.querySelector("[data-sheet]")?.hidden) return;
   if (dub.disabled) return;
   event.preventDefault();
@@ -218,10 +220,14 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => {
   if (info.url || info.status === "complete") prepare();
 });
 dub.disabled = true;
-Promise.all([
-  TingyiSettings.load(),
-  chrome.storage.local.get("tingyiVoiceHealth").catch(() => ({})),
-]).then(([loaded, stored]) => {
-  TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
-  update(TingyiSettings.normalize(loaded));
-}).catch(() => {}).finally(prepare);
+chrome.storage.local.get("tingyiVoiceHealth")
+  .catch(() => ({}))
+  .then((stored) => {
+    TingyiLang.loadVoiceHealth(stored?.tingyiVoiceHealth);
+    return TingyiSettings.load();
+  })
+  .then((loaded) => {
+    update(TingyiSettings.normalize(loaded));
+  })
+  .catch(() => {})
+  .finally(prepare);
